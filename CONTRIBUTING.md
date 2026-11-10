@@ -75,6 +75,14 @@ chính là lệnh CI chạy — không có "chỉ xanh trên máy tôi".
 - Trước merge: `npm run gates` xanh + diff review theo checklist `docs/12` §4 nếu đụng
   `pos-core`/tiền/đồng bộ/quyền/migration.
 
+### Verify độc lập cho PR chạm vùng [Bảo vệ]
+
+Repo chỉ có một tài khoản GitHub nên không dùng được rule "Require review from Code Owners" —
+GitHub chặn tự duyệt PR của chính mình (D-004, `.orchestrator/DECISIONS.md`). Thay vào đó, mọi
+PR chạm vùng [Bảo vệ] (xem `.github/CODEOWNERS`) phải kèm kết quả **verify độc lập** trong mục
+"Bằng chứng" của PR: đảo ngược phần sửa rồi chạy lại test — test phải đỏ lại. Việc này do
+**Hermes** thực hiện, không dựa vào review tự động của cùng một tài khoản.
+
 ## 7. Control plane — `.orchestrator/`
 
 | File | Vai trò | Ai ghi |
