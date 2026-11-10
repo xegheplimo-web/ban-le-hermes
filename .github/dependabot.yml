@@ -1,0 +1,20 @@
+version: 2
+updates:
+  # npm — cap nhat dependency goc (workspaces: reference-impl).
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    # Ghi chu do tuoi dependency: chinh sach du an yeu cau dep phai phat hanh
+    # >= 7 ngay truoc khi duoc de xuat (chong goi moi phat hanh doc hai —
+    # supply-chain). Dependabot khong co tuy chon native cho npm; khi review
+    # PR bump, kiem tra ngay phat hanh tren npm truoc khi merge.
+
+  # github-actions — giu cac action trong .github/workflows/ luon moi.
+  # Ap dung cung chinh sach >= 7 ngay khi review.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

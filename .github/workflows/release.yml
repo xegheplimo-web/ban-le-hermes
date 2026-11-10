@@ -1,0 +1,53 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build bundle and publish GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build source bundle zip
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          ZIP="ban-le-hermes-${TAG}.zip"
+          # Toi thieu theo task: shell/ prototype/ reference-impl/ docs/ specs/
+          # README.md AGENTS.md — cong them manifests + scripts de giai nen dung
+          # ngay (npm ci + gates). Khong gom .orchestrator/, .github/, PROMPT.md.
+          zip -r "$ZIP" \
+            shell prototype reference-impl docs specs scripts \
+            README.md AGENTS.md CONTRIBUTING.md \
+            package.json package-lock.json tsconfig.json \
+            -x '*/node_modules/*' '*/dist/*' '*.tsbuildinfo'
+          echo "ZIP_NAME=$ZIP" >> "$GITHUB_ENV"
+
+      - name: List bundle contents
+        run: |
+          unzip -l "$ZIP_NAME" | tee bundle-contents.txt
+          # Bao dam du cac thu muc bat buoc trong artifact.
+          for d in shell/ prototype/ reference-impl/ docs/ specs/; do
+            grep -q "$d" bundle-contents.txt || { echo "THIEU $d trong zip"; exit 1; }
+          done
+          for f in README.md AGENTS.md package.json package-lock.json; do
+            grep -q " $f\$" bundle-contents.txt || { echo "THIEU $f trong zip"; exit 1; }
+          done
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" "${ZIP_NAME}" \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes
