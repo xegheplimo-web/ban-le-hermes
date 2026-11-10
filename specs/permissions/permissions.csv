@@ -1,0 +1,40 @@
+permission,mo_ta,owner,manager,cashier,stockkeeper,accountant,giai_doan
+sale.create,Bán hàng tại quầy,Y,Y,Y,N,N,G1
+sale.discount_within_limit,Giảm giá trong hạn mức cài đặt (mặc định 5% đơn),Y,Y,Y,N,N,G1
+sale.discount_over_limit,Giảm giá vượt hạn mức,Y,Y,P,N,N,G1
+sale.price_override,Sửa giá bán khác giá niêm yết,Y,Y,P,N,N,G1
+cart.hold,Giữ đơn và gọi lại đơn giữ,Y,Y,Y,N,N,G1
+order.void,Hủy đơn trong ca đang mở,Y,Y,P,N,N,G1
+order.reprint,In lại bill,Y,Y,Y,N,N,G1
+return.with_receipt,Trả hàng có đơn gốc,Y,Y,P,N,N,G1
+return.no_restock,Trả hàng không nhập lại kho (hàng hỏng),Y,Y,P,N,N,G1
+drawer.open_no_sale,Mở két khi không bán,Y,Y,P,N,N,G1
+cash.move,Thu/chi quỹ tiền mặt trong ca,Y,Y,P,N,N,G1
+shift.open,Mở ca,Y,Y,Y,N,N,G1
+shift.close,Chốt ca,Y,Y,Y,N,N,G1
+payment.manual_attest,Xác nhận chuyển khoản thủ công (không có xác nhận từ cổng),Y,Y,P,N,N,G1
+product.quick_add,Thêm nhanh hàng khi quét mã chưa có,Y,Y,P,Y,N,G1
+product.edit,Sửa hàng hóa và giá niêm yết,Y,Y,N,N,N,G1
+product.view_cost,Xem giá vốn,Y,Y,N,Y,Y,G1
+receipt.create,Lập phiếu nhập nháp,Y,Y,N,Y,N,G1
+receipt.post,Ghi sổ phiếu nhập,Y,Y,N,P,N,G1
+stock.adjust,Điều chỉnh tồn có lý do,Y,Y,N,P,N,G1
+stocktake.count,Đếm kiểm kê,Y,Y,Y,Y,N,G1
+stocktake.post,Chốt kiểm kê và ghi chênh lệch,Y,Y,N,N,N,G1
+report.own_shift,Xem báo cáo ca của chính mình,Y,Y,Y,N,N,G1
+report.sales,Xem báo cáo doanh thu,Y,Y,N,N,Y,G1
+report.profit,Xem giá vốn và lãi gộp,Y,N,N,N,Y,G1
+report.inventory,Xem nhập xuất tồn,Y,Y,N,Y,Y,G1
+audit.view,Xem nhật ký kiểm toán,Y,Y,N,N,N,G1
+data.export,Xuất dữ liệu,Y,N,N,N,Y,G1
+backup.restore,Khôi phục từ bản sao lưu,Y,N,N,N,N,G1
+user.manage,Quản lý người dùng và mã PIN,Y,N,N,N,N,G1
+device.manage,Ghép/thu hồi máy quầy,Y,N,N,N,N,G1
+settings.manage,Thay đổi cài đặt cửa hàng,Y,N,N,N,N,G1
+invoice.issue,Phát hành hóa đơn điện tử theo yêu cầu khách,Y,Y,Y,N,Y,G2
+invoice.adjust,Điều chỉnh/thay thế/hủy hóa đơn đã phát hành,Y,N,N,N,Y,G2
+hermes.ask_operations,Hỏi Hermes về doanh thu/tồn/ca,Y,Y,N,N,Y,G2
+hermes.ask_profit,Hỏi Hermes về giá vốn và lãi gộp,Y,N,N,N,Y,G2
+hermes.export,Xuất báo cáo qua Hermes,Y,Y,N,N,Y,G2
+hermes.draft,Cho Hermes soạn phiếu nháp,Y,Y,N,N,N,G3
+draft.approve,Duyệt phiếu nháp do Hermes soạn,Y,N,N,N,N,G3

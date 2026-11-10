@@ -1,0 +1,1126 @@
+openapi: 3.1.0
+info:
+  title: Bán lẻ Hermes — API đám mây
+  version: 0.1.0
+  description: |
+    API cho ứng dụng quầy (Windows), web quản trị và AI gateway.
+
+    Quy ước chung:
+    - Tiền: số nguyên đồng. Số lượng: số nguyên phần nghìn (`qty_milli`, 1 cái = 1000).
+    - Thời gian: ISO-8601 UTC. Báo cáo theo ngày dùng múi giờ cửa hàng (mặc định Asia/Ho_Chi_Minh).
+    - Mọi lệnh ghi từ web có header `Idempotency-Key` (UUID); gửi lại cùng khóa trả về kết quả cũ.
+    - Lỗi trả về `Error` với `code` ổn định (vd. `PERMISSION_DENIED`, `IDEMPOTENCY_CONFLICT`).
+    - Quầy xác thực bằng token thiết bị (`DeviceToken`); người dùng web bằng `UserBearer`.
+    - Mọi truy vấn chạy với RLS theo tenant và cửa hàng trong token.
+servers:
+  - url: https://api.example.vn
+security:
+  - UserBearer: []
+
+tags:
+  - { name: auth, description: 'Đăng nhập web, ghép thiết bị' }
+  - { name: sync, description: 'Đồng bộ quầy ⇄ đám mây' }
+  - { name: payments, description: 'Chuyển khoản QR qua payOS và đối soát' }
+  - { name: invoices, description: 'Hóa đơn điện tử (giai đoạn 2)' }
+  - { name: catalog, description: 'Hàng hóa, mã vạch, nhập file' }
+  - { name: inventory, description: 'Tồn kho, sổ kho, phiếu nhập' }
+  - { name: reports, description: 'Báo cáo và xuất file' }
+  - { name: control, description: 'Bất thường, phiếu nháp chờ duyệt, người dùng' }
+  - { name: ai, description: 'Hermes' }
+
+paths:
+  /v1/auth/login:
+    post:
+      tags: [auth]
+      security: []
+      summary: Đăng nhập web bằng số điện thoại + mật khẩu (hoặc OTP)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string }
+                password: { type: string }
+                otp: { type: string }
+      responses:
+        '200':
+          description: Phiên đăng nhập
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token: { type: string, description: JWT 15 phút }
+                  refresh_token: { type: string, description: 30 ngày, xoay vòng }
+                  user: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /v1/stores/{storeId}/devices/pairing-codes:
+    post:
+      tags: [auth]
+      summary: Chủ tạo mã ghép máy quầy (8 ký tự, 15 phút, dùng một lần)
+      parameters: [{ $ref: '#/components/parameters/storeId' }]
+      responses:
+        '201':
+          description: Mã ghép
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string, example: 'K7Q2-MX9P' }
+                  expires_at: { type: string, format: date-time }
+
+  /v1/devices/pair:
+    post:
+      tags: [auth]
+      security: []
+      summary: Máy quầy dùng mã ghép để nhận token thiết bị
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pairing_code, label, app_version]
+              properties:
+                pairing_code: { type: string }
+                label: { type: string, example: Quầy 1 }
+                app_version: { type: string }
+                restore_from_backup: { type: boolean, description: 'true khi máy vừa khôi phục CSDL — đám mây cấp epoch mới' }
+      responses:
+        '200':
+          description: Thông tin thiết bị
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  device_id: { type: string, format: uuid }
+                  device_token: { type: string, description: Lưu bằng Windows DPAPI; không hiển thị cho người dùng }
+                  store_id: { type: string, format: uuid }
+                  doc_prefix: { type: string, example: Q1 }
+                  epoch: { type: integer }
+                  last_applied_seq: { type: integer }
+
+  /v1/devices/{deviceId}/revoke:
+    post:
+      tags: [auth]
+      summary: Thu hồi máy quầy (mất máy, nghỉ dùng)
+      parameters:
+        - { name: deviceId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Đã thu hồi }
+
+  /v1/sync/push:
+    post:
+      tags: [sync]
+      security: [{ DeviceToken: [] }]
+      summary: Quầy đẩy sự kiện theo đúng thứ tự device_seq
+      description: |
+        - Áp dụng từng sự kiện trong một giao dịch; trùng `event_id` => `duplicate`.
+        - Nếu `device_seq` không liền sau seq đã áp dụng => dừng, trả `expected_next_seq`.
+        - `device_seq` đã dùng với `event_id` khác => `rejected: SEQ_REUSED` (máy bị khôi phục từ bản sao cũ — phải ghép lại với epoch mới).
+        - Đám mây KHÔNG từ chối sự thật nghiệp vụ (tồn âm, trả vượt...) mà gắn cờ `anomalies`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PushRequest' }
+      responses:
+        '200':
+          description: Kết quả
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PushResult' }
+        '401': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /v1/sync/pull:
+    get:
+      tags: [sync]
+      security: [{ DeviceToken: [] }]
+      summary: Quầy kéo thay đổi danh mục, người dùng, số dư tồn
+      description: |
+        Quầy phải kéo HẾT các trang (đến khi `has_more=false`) rồi áp dụng trong MỘT giao dịch cục bộ,
+        sau đó mới cập nhật `server_applied_seq = device_applied_seq` (xem docs/04-dong-bo-offline.md).
+      parameters:
+        - { name: cursor, in: query, required: true, schema: { type: integer, minimum: 0 } }
+        - { name: limit, in: query, schema: { type: integer, default: 500, maximum: 2000 } }
+      responses:
+        '200':
+          description: Một trang thay đổi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PullResponse' }
+
+  /v1/sync/audit:
+    post:
+      tags: [sync]
+      security: [{ DeviceToken: [] }]
+      summary: Quầy gửi các dòng nhật ký kiểm toán (kèm chuỗi băm) để đám mây lưu và kiểm tra liên tục
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                entries:
+                  type: array
+                  items: { $ref: '#/components/schemas/AuditEntry' }
+      responses:
+        '200':
+          description: Đã nhận tới seq
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  stored_through_seq: { type: integer }
+                  chain_ok: { type: boolean }
+
+  /v1/payments/intents:
+    post:
+      tags: [payments]
+      security: [{ DeviceToken: [] }]
+      summary: Tạo yêu cầu thanh toán QR đúng số tiền (gọi payOS tạo link thanh toán)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_txn_id, amount]
+              properties:
+                client_txn_id: { type: string, format: uuid, description: Mã giỏ hàng đang thanh toán }
+                amount: { type: integer, minimum: 1 }
+      responses:
+        '201':
+          description: Ý định thanh toán
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentIntent' }
+
+  /v1/payments/intents/{intentId}:
+    get:
+      tags: [payments]
+      security: [{ DeviceToken: [] }]
+      summary: Trạng thái thanh toán (long-poll tối đa 25 giây)
+      parameters:
+        - { name: intentId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: wait, in: query, schema: { type: integer, maximum: 25 } }
+      responses:
+        '200':
+          description: Ý định thanh toán
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentIntent' }
+
+  /v1/payments/intents/{intentId}/cancel:
+    post:
+      tags: [payments]
+      security: [{ DeviceToken: [] }]
+      summary: Hủy khi khách đổi sang tiền mặt; tiền về sau đó sẽ bị gắn cờ paid_after_cancel
+      parameters:
+        - { name: intentId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Ý định thanh toán
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentIntent' }
+
+  /v1/webhooks/payos:
+    post:
+      tags: [payments]
+      security: []
+      summary: Webhook payOS — xác minh chữ ký HMAC-SHA256 trên object data trước mọi xử lý
+      description: |
+        Lưu nguyên văn vào payment_webhooks. Chỉ đổi trạng thái khi: chữ ký đúng, code = '00',
+        khớp order_code và đúng số tiền. Luôn trả 200 nhanh (payOS có thể gửi lại).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PayosWebhook' }
+      responses:
+        '200':
+          description: Đã nhận
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+
+  /v1/stores/{storeId}/reconciliation:
+    get:
+      tags: [payments]
+      summary: Đối soát chuyển khoản — xác nhận thủ công chưa khớp, tiền về không gắn đơn, hủy đơn cần hoàn tiền
+      parameters:
+        - { $ref: '#/components/parameters/storeId' }
+        - { $ref: '#/components/parameters/from' }
+        - { $ref: '#/components/parameters/to' }
+      responses:
+        '200':
+          description: Danh sách cần xử lý
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  manual_unverified: { type: array, items: { $ref: '#/components/schemas/PaymentRef' } }
+                  paid_without_order: { type: array, items: { $ref: '#/components/schemas/PaymentIntent' } }
+                  voids_needing_bank_refund: { type: array, items: { $ref: '#/components/schemas/PaymentRef' } }
+
+  /v1/invoices:
+    post:
+      tags: [invoices]
+      summary: Yêu cầu phát hành hóa đơn điện tử cho một đơn (giai đoạn 2)
+      description: Xếp hàng đợi; worker gọi nhà cung cấp với khóa chống trùng = invoice id. Quầy offline thì quầy giữ yêu cầu trong invoice_requests và gửi khi có mạng.
+      parameters: [{ $ref: '#/components/parameters/idempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_id]
+              properties:
+                order_id: { type: string, format: uuid }
+                buyer:
+                  type: object
+                  properties:
+                    name: { type: string }
+                    tax_code: { type: string }
+                    address: { type: string }
+                    email: { type: string }
+      responses:
+        '202':
+          description: Đã xếp hàng
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invoice' }
+
+  /v1/invoices/{invoiceId}:
+    get:
+      tags: [invoices]
+      summary: Trạng thái hóa đơn
+      parameters:
+        - { name: invoiceId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Hóa đơn
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invoice' }
+
+  /v1/products:
+    get:
+      tags: [catalog]
+      summary: Tìm hàng hóa
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: 'tên (gần đúng), SKU hoặc mã vạch' }
+        - { name: active, in: query, schema: { type: boolean } }
+        - { name: page_token, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Danh sách
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Product' } }
+                  next_page_token: { type: string }
+    post:
+      tags: [catalog]
+      summary: Tạo hàng hóa
+      parameters: [{ $ref: '#/components/parameters/idempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductInput' }
+      responses:
+        '201':
+          description: Đã tạo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Product' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /v1/products/{productId}:
+    patch:
+      tags: [catalog]
+      summary: Sửa hàng hóa (tăng version; quầy nhận qua pull)
+      parameters:
+        - { name: productId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: If-Match, in: header, required: true, schema: { type: string }, description: version hiện tại — chống ghi đè lẫn nhau }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductInput' }
+      responses:
+        '200':
+          description: Đã sửa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Product' }
+        '412': { $ref: '#/components/responses/Error' }
+
+  /v1/imports:
+    post:
+      tags: [catalog]
+      summary: Tải file từ phần mềm cũ (xlsx/csv) để xem trước — chưa ghi gì
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, kind]
+              properties:
+                file: { type: string, format: binary }
+                kind: { type: string, enum: [products, opening_stock, suppliers] }
+                source_hint: { type: string, enum: [kiotviet, sapo, misa_eshop, excel_generic] }
+      responses:
+        '202':
+          description: Công việc nhập
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportJob' }
+
+  /v1/imports/{jobId}:
+    get:
+      tags: [catalog]
+      summary: Kết quả phân tích — ánh xạ cột, dòng lỗi, trùng mã, xem trước 50 dòng
+      parameters:
+        - { name: jobId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Công việc nhập
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportJob' }
+
+  /v1/imports/{jobId}/commit:
+    post:
+      tags: [catalog]
+      summary: Ghi dữ liệu đã xem trước (một giao dịch; lỗi bất kỳ => không ghi gì)
+      parameters:
+        - { name: jobId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                column_mapping: { type: object, additionalProperties: { type: string } }
+                skip_rows_with_errors: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Kết quả
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportJob' }
+
+  /v1/stores/{storeId}/stock:
+    get:
+      tags: [inventory]
+      summary: Tồn hiện tại (kèm thời điểm dữ liệu của từng quầy)
+      parameters:
+        - { $ref: '#/components/parameters/storeId' }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: only, in: query, schema: { type: string, enum: [negative, low, zero] } }
+      responses:
+        '200':
+          description: Danh sách tồn
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/StockItem' } }
+                  freshness: { type: array, items: { $ref: '#/components/schemas/DeviceFreshness' } }
+
+  /v1/stores/{storeId}/stock/{productId}/ledger:
+    get:
+      tags: [inventory]
+      summary: Thẻ kho — mọi biến động có chứng từ và người thực hiện
+      parameters:
+        - { $ref: '#/components/parameters/storeId' }
+        - { name: productId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/from' }
+        - { $ref: '#/components/parameters/to' }
+      responses:
+        '200':
+          description: Thẻ kho
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  opening_qty_milli: { type: integer }
+                  entries: { type: array, items: { $ref: '#/components/schemas/LedgerEntry' } }
+                  closing_qty_milli: { type: integer }
+
+  /v1/stores/{storeId}/orders:
+    get:
+      tags: [reports]
+      summary: Tra cứu đơn
+      parameters:
+        - { $ref: '#/components/parameters/storeId' }
+        - { $ref: '#/components/parameters/from' }
+        - { $ref: '#/components/parameters/to' }
+        - { name: doc_no, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [completed, voided] } }
+      responses:
+        '200':
+          description: Danh sách đơn
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Order' } }
+
+  /v1/stores/{storeId}/reports/sales-summary:
+    get:
+      tags: [reports]
+      summary: Doanh thu, hoàn, giá vốn, lãi gộp, cơ cấu thanh toán (có so sánh kỳ trước)
+      parameters:
+        - { $ref: '#/components/parameters/storeId' }
+        - { $ref: '#/components/parameters/period' }
+        - { $ref: '#/components/parameters/from' }
+        - { $ref: '#/components/parameters/to' }
+        - { name: compare, in: query, schema: { type: string, enum: [none, previous_period, same_period_last_year] } }
+      responses:
+        '200':
+          description: Tổng hợp
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SalesSummary' }
+
+  /v1/stores/{storeId}/reports/products:
+    get:
+      tags: [reports]
+      summary: Xếp hạng mặt hàng theo số lượng, doanh thu, lãi gộp, tồn, số ngày bán hết
+      parameters:
+        - { $ref: '#/components/parameters/storeId' }
+        - { $ref: '#/components/parameters/period' }
+        - { name: metric, in: query, schema: { type: string, enum: [qty, revenue, gross_profit, stock_qty, stock_value, days_of_cover] } }
+        - { name: direction, in: query, schema: { type: string, enum: [desc, asc], default: desc } }
+        - { name: limit, in: query, schema: { type: integer, default: 10, maximum: 200 } }
+      responses:
+        '200':
+          description: Danh sách
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  period: { $ref: '#/components/schemas/ResolvedPeriod' }
+                  items: { type: array, items: { $ref: '#/components/schemas/ProductMetric' } }
+
+  /v1/stores/{storeId}/exports:
+    post:
+      tags: [reports]
+      summary: Xuất báo cáo ra Excel/CSV (máy chủ tạo file, link tải 24 giờ)
+      parameters: [{ $ref: '#/components/parameters/storeId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [report, format]
+              properties:
+                report: { type: string, enum: [sales_summary, products, inventory_movement, stock_current, shifts, orders, returns, anomalies] }
+                params: { type: object }
+                format: { type: string, enum: [xlsx, csv] }
+      responses:
+        '202':
+          description: Đang tạo file
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  export_id: { type: string }
+                  download_url: { type: string, description: có khi xong }
+
+  /v1/stores/{storeId}/anomalies:
+    get:
+      tags: [control]
+      summary: Bất thường cần chủ xem (tồn âm, chênh quỹ, sửa giá, trả vượt, chuyển khoản chưa xác minh...)
+      parameters:
+        - { $ref: '#/components/parameters/storeId' }
+        - { name: status, in: query, schema: { type: string, enum: [open, acknowledged, resolved] } }
+      responses:
+        '200':
+          description: Danh sách
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Anomaly' } }
+
+  /v1/anomalies/{anomalyId}/resolve:
+    post:
+      tags: [control]
+      summary: Đánh dấu đã xử lý kèm ghi chú (ghi nhật ký)
+      parameters:
+        - { name: anomalyId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resolution]
+              properties:
+                resolution: { type: string }
+      responses:
+        '200': { description: Đã cập nhật }
+
+  /v1/stores/{storeId}/drafts:
+    get:
+      tags: [control]
+      summary: Phiếu nháp chờ duyệt (do Hermes hoặc nhân viên soạn) — giai đoạn 3
+      parameters: [{ $ref: '#/components/parameters/storeId' }]
+      responses:
+        '200':
+          description: Danh sách
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Draft' } }
+
+  /v1/drafts/{draftId}/approve:
+    post:
+      tags: [control]
+      summary: Chủ duyệt phiếu nháp (yêu cầu nhập lại PIN/OTP — không bao giờ qua Hermes)
+      parameters:
+        - { name: draftId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/idempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [step_up_code]
+              properties:
+                step_up_code: { type: string }
+                edits: { type: object, description: chỉnh sửa trước khi duyệt }
+      responses:
+        '200':
+          description: Đã tạo chứng từ thật
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Draft' }
+
+  /v1/users:
+    get:
+      tags: [control]
+      summary: Danh sách người dùng của tenant
+      responses:
+        '200':
+          description: Danh sách
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/User' } }
+    post:
+      tags: [control]
+      summary: Thêm nhân viên và vai trò theo cửa hàng
+      parameters: [{ $ref: '#/components/parameters/idempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, roles]
+              properties:
+                name: { type: string }
+                phone: { type: string }
+                pin: { type: string, pattern: '^[0-9]{4,6}$' }
+                roles:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      store_id: { type: string, format: uuid }
+                      role: { $ref: '#/components/schemas/Role' }
+      responses:
+        '201':
+          description: Đã tạo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+
+  /v1/ai/ask:
+    post:
+      tags: [ai]
+      summary: Hỏi Hermes (AI gateway — kiểm quyền, hạn mức, gọi công cụ MCP, kiểm số, ghi nhật ký)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [store_id, question]
+              properties:
+                store_id: { type: string, format: uuid }
+                conversation_id: { type: string, format: uuid }
+                question: { type: string, maxLength: 2000 }
+      responses:
+        '200':
+          description: Câu trả lời
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiAnswer' }
+        '402':
+          description: Hết hạn mức câu hỏi tháng này
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+components:
+  securitySchemes:
+    UserBearer: { type: http, scheme: bearer, bearerFormat: JWT }
+    DeviceToken: { type: http, scheme: bearer, description: Token thiết bị cấp khi ghép máy }
+
+  parameters:
+    storeId: { name: storeId, in: path, required: true, schema: { type: string, format: uuid } }
+    from: { name: from, in: query, schema: { type: string, format: date-time } }
+    to: { name: to, in: query, schema: { type: string, format: date-time } }
+    period:
+      name: period
+      in: query
+      description: Kỳ chuẩn hóa do máy chủ tính (tuần bắt đầu thứ Hai, theo giờ cửa hàng). Dùng thay from/to.
+      schema: { type: string, enum: [today, yesterday, this_week, last_week, this_month, last_month, last_7_days, last_30_days, this_quarter, this_year] }
+    idempotencyKey: { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
+
+  responses:
+    Error:
+      description: Lỗi
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, example: PERMISSION_DENIED }
+        message: { type: string }
+        details: { type: object }
+
+    Role: { type: string, enum: [owner, manager, cashier, stockkeeper, accountant] }
+
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        phone: { type: string }
+        active: { type: boolean }
+        roles:
+          type: array
+          items:
+            type: object
+            properties:
+              store_id: { type: string, format: uuid }
+              role: { $ref: '#/components/schemas/Role' }
+
+    PushRequest:
+      type: object
+      required: [device_id, epoch, events]
+      properties:
+        device_id: { type: string, format: uuid }
+        epoch: { type: integer }
+        app_version: { type: string }
+        events:
+          type: array
+          maxItems: 500
+          items: { $ref: '#/components/schemas/SyncEvent' }
+
+    SyncEvent:
+      type: object
+      required: [event_id, device_seq, type, occurred_at, payload]
+      properties:
+        event_id: { type: string, format: uuid }
+        device_seq: { type: integer, minimum: 1, description: Liên tục từ 1 trong mỗi epoch }
+        type:
+          type: string
+          enum: [order.completed, order.voided, return.completed, shift.opened, shift.closed, cash.moved,
+                 receipt.posted, adjustment.posted, stocktake.posted, product.quick_added, invoice.requested]
+        aggregate_id: { type: string, format: uuid }
+        occurred_at: { type: string, format: date-time }
+        payload:
+          description: Theo type — xem docs/04-dong-bo-offline.md và reference-impl/src/pos.ts
+          oneOf:
+            - { $ref: '#/components/schemas/OrderCompletedPayload' }
+            - { type: object }
+
+    OrderCompletedPayload:
+      type: object
+      required: [order, lines, payments, movements]
+      properties:
+        order:
+          type: object
+          required: [id, doc_no, shift_id, cashier_id, subtotal, discount_total, total, payment_status, created_at]
+          properties:
+            id: { type: string, format: uuid }
+            doc_no: { type: string, example: HD-Q1-261110-0042 }
+            shift_id: { type: string, format: uuid }
+            cashier_id: { type: string, format: uuid }
+            subtotal: { type: integer }
+            discount_total: { type: integer }
+            total: { type: integer }
+            cash_tendered: { type: [integer, 'null'] }
+            change_due: { type: [integer, 'null'] }
+            payment_status: { type: string, enum: [paid, paid_manual] }
+            approved_by: { type: [string, 'null'] }
+            created_at: { type: string, format: date-time }
+        lines:
+          type: array
+          items:
+            type: object
+            required: [id, line_no, product_id, qty_milli, list_price, unit_price, gross_amount, line_discount, order_discount_alloc, net_amount]
+            properties:
+              id: { type: string, format: uuid }
+              line_no: { type: integer }
+              product_id: { type: string, format: uuid }
+              name_snapshot: { type: string }
+              barcode: { type: [string, 'null'] }
+              qty_milli: { type: integer }
+              list_price: { type: integer }
+              unit_price: { type: integer }
+              gross_amount: { type: integer }
+              line_discount: { type: integer }
+              order_discount_alloc: { type: integer }
+              net_amount: { type: integer }
+        payments:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              method: { type: string, enum: [cash, transfer_qr, transfer_manual, card_manual, voucher] }
+              amount: { type: integer }
+              verification: { type: string, enum: [cash, provider_verified, manager_attested, card_slip] }
+              intent_id: { type: [string, 'null'] }
+              provider_ref: { type: [string, 'null'] }
+              attested_by: { type: [string, 'null'] }
+        movements:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              product_id: { type: string, format: uuid }
+              qty_delta_milli: { type: integer }
+              kind: { type: string }
+              ref_line_id: { type: string, format: uuid }
+
+    PushResult:
+      type: object
+      properties:
+        applied_through_seq: { type: integer }
+        expected_next_seq: { type: integer }
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              event_id: { type: string, format: uuid }
+              status: { type: string, enum: [applied, duplicate, rejected] }
+              reason: { type: string }
+
+    PullResponse:
+      type: object
+      properties:
+        changes:
+          type: array
+          items:
+            type: object
+            properties:
+              seq: { type: integer }
+              entity: { type: string, enum: [product, barcode, user, stock, setting, supplier] }
+              entity_id: { type: string }
+              data: { type: object }
+        next_cursor: { type: integer }
+        has_more: { type: boolean }
+        device_applied_seq: { type: integer, description: Seq của chính máy này mà các số dư trong trang cuối đã bao gồm }
+
+    AuditEntry:
+      type: object
+      properties:
+        seq: { type: integer }
+        at: { type: string, format: date-time }
+        user_id: { type: [string, 'null'] }
+        action: { type: string }
+        entity: { type: string }
+        entity_id: { type: [string, 'null'] }
+        details: { type: string, description: JSON chuẩn hóa thứ tự khóa }
+        prev_hash: { type: string }
+        hash: { type: string }
+
+    PaymentIntent:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        client_txn_id: { type: string, format: uuid }
+        amount: { type: integer }
+        order_code: { type: integer }
+        qr_payload: { type: string, description: Chuỗi VietQR để quầy vẽ mã QR }
+        status: { type: string, enum: [created, paid_verified, expired, cancelled] }
+        provider_ref: { type: [string, 'null'] }
+        verified_at: { type: [string, 'null'], format: date-time }
+        expires_at: { type: string, format: date-time }
+
+    PaymentRef:
+      type: object
+      properties:
+        order_id: { type: string, format: uuid }
+        doc_no: { type: string }
+        amount: { type: integer }
+        method: { type: string }
+        attested_by: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+
+    PayosWebhook:
+      type: object
+      required: [code, desc, data, signature]
+      properties:
+        code: { type: string, example: '00' }
+        desc: { type: string }
+        success: { type: boolean }
+        signature: { type: string }
+        data:
+          type: object
+          properties:
+            orderCode: { type: integer }
+            amount: { type: integer }
+            description: { type: string }
+            accountNumber: { type: string }
+            reference: { type: string }
+            transactionDateTime: { type: string }
+            currency: { type: string }
+            paymentLinkId: { type: string }
+            code: { type: string }
+            desc: { type: string }
+
+    Invoice:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        kind: { type: string, enum: [cash_register, standard] }
+        status: { type: string, enum: [queued, issuing, issued, failed, cancelled, replaced, adjusted] }
+        invoice_no: { type: [string, 'null'] }
+        invoice_code: { type: [string, 'null'] }
+        lookup_code: { type: [string, 'null'] }
+        last_error: { type: [string, 'null'] }
+
+    ProductInput:
+      type: object
+      required: [name, sell_price]
+      properties:
+        sku: { type: string }
+        name: { type: string }
+        unit: { type: string }
+        category: { type: string }
+        sell_price: { type: integer, minimum: 0 }
+        is_weighed: { type: boolean }
+        track_stock: { type: boolean }
+        active: { type: boolean }
+        barcodes:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: string }
+              qty_milli: { type: integer, default: 1000 }
+
+    Product:
+      allOf:
+        - $ref: '#/components/schemas/ProductInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            version: { type: integer }
+            avg_unit_cost: { type: integer, description: Chỉ trả về khi có quyền product.view_cost }
+
+    ImportJob:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [analyzing, ready, committing, done, failed] }
+        detected_source: { type: string }
+        column_mapping: { type: object, additionalProperties: { type: string } }
+        rows_total: { type: integer }
+        rows_ok: { type: integer }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              row: { type: integer }
+              column: { type: string }
+              code: { type: string, example: DUPLICATE_BARCODE }
+              message: { type: string }
+        preview: { type: array, items: { type: object } }
+        duration_ms: { type: integer }
+
+    StockItem:
+      type: object
+      properties:
+        product_id: { type: string, format: uuid }
+        name: { type: string }
+        sku: { type: string }
+        qty_milli: { type: integer }
+        avg_unit_cost: { type: integer }
+        inventory_value: { type: integer }
+        avg_daily_sales_milli: { type: integer, description: 28 ngày gần nhất }
+        days_of_cover: { type: [number, 'null'] }
+
+    DeviceFreshness:
+      type: object
+      properties:
+        device_id: { type: string, format: uuid }
+        label: { type: string }
+        last_seen_at: { type: string, format: date-time }
+        pending_hint: { type: boolean, description: true nếu quầy báo còn sự kiện chưa gửi }
+
+    LedgerEntry:
+      type: object
+      properties:
+        occurred_at: { type: string, format: date-time }
+        kind: { type: string }
+        qty_delta_milli: { type: integer }
+        balance_after_milli: { type: integer }
+        doc_no: { type: string }
+        user_name: { type: string }
+        device_label: { type: string }
+
+    Order:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        doc_no: { type: string }
+        status: { type: string }
+        total: { type: integer }
+        payment_status: { type: string }
+        invoice_status: { type: string }
+        cashier_name: { type: string }
+        created_at: { type: string, format: date-time }
+
+    ResolvedPeriod:
+      type: object
+      properties:
+        label: { type: string, example: 'tháng 10/2026' }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        timezone: { type: string }
+
+    SalesSummary:
+      type: object
+      properties:
+        period: { $ref: '#/components/schemas/ResolvedPeriod' }
+        orders: { type: integer }
+        revenue: { type: integer }
+        refunds: { type: integer }
+        net_revenue: { type: integer }
+        cogs: { type: integer }
+        gross_profit: { type: integer }
+        gross_margin_pct: { type: number }
+        by_payment:
+          type: object
+          properties:
+            cash: { type: integer }
+            transfer_verified: { type: integer }
+            transfer_manual: { type: integer }
+            card: { type: integer }
+        compare:
+          type: object
+          properties:
+            period: { $ref: '#/components/schemas/ResolvedPeriod' }
+            net_revenue: { type: integer }
+            change_amount: { type: integer }
+            change_pct: { type: [number, 'null'] }
+        data_as_of: { type: string, format: date-time, description: Thời điểm dữ liệu cũ nhất trong các quầy }
+
+    ProductMetric:
+      type: object
+      properties:
+        product_id: { type: string, format: uuid }
+        name: { type: string }
+        qty_milli: { type: integer }
+        revenue: { type: integer }
+        gross_profit: { type: integer }
+        stock_qty_milli: { type: integer }
+        days_of_cover: { type: [number, 'null'] }
+
+    Anomaly:
+      type: object
+      properties:
+        id: { type: integer }
+        kind: { type: string }
+        severity: { type: string, enum: [info, warn, error] }
+        ref_type: { type: string }
+        ref_id: { type: string }
+        details: { type: object }
+        status: { type: string }
+        created_at: { type: string, format: date-time }
+
+    Draft:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [purchase_receipt, stock_adjustment, price_change, purchase_order] }
+        status: { type: string, enum: [pending, approved, rejected, expired] }
+        created_by: { type: string }
+        rationale: { type: string }
+        payload: { type: object }
+        result_ref: { type: [string, 'null'] }
+
+    AiAnswer:
+      type: object
+      properties:
+        conversation_id: { type: string, format: uuid }
+        answer: { type: string }
+        needs_clarification: { type: boolean }
+        sources:
+          type: array
+          items:
+            type: object
+            properties:
+              tool: { type: string }
+              period: { $ref: '#/components/schemas/ResolvedPeriod' }
+              doc_refs: { type: array, items: { type: string } }
+        data_as_of: { type: string, format: date-time }
+        attachments:
+          type: array
+          items:
+            type: object
+            properties:
+              kind: { type: string, enum: [xlsx, csv] }
+              download_url: { type: string }
+        grounding: { type: object, properties: { ok: { type: boolean }, ungrounded: { type: array, items: { type: string } } } }
+        quota: { type: object, properties: { used: { type: integer }, limit: { type: integer } } }

@@ -1,0 +1,871 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Màn hình thu ngân (mẫu)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #1E2B2F;
+    --muted: #5B6B70;
+    --line: #D3DCD8;
+    --surface: #EDF1EF;
+    --panel: #FFFFFF;
+    --tag: #F7D23E;
+    --tag-ink: #2B2300;
+    --go: #1E7F5C;
+    --go-dark: #16654A;
+    --warn: #9A5B00;
+    --warn-bg: #FFF1D6;
+    --err: #B3261E;
+    --err-bg: #FDE9E7;
+    --sel: #E2F1EA;
+    --focus: #2E6BD8;
+    --radius-s: 6px;
+    --radius-m: 10px;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: "Be Vietnam Pro", system-ui, "Segoe UI", sans-serif;
+    font-size: 16px;
+    line-height: 1.45;
+    color: var(--ink);
+    background: var(--surface);
+    font-variant-numeric: tabular-nums;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  kbd {
+    display: inline-block; min-width: 2.1em; padding: 1px 6px; text-align: center;
+    font: 600 13px/1.5 "Be Vietnam Pro", system-ui, sans-serif;
+    background: var(--panel); border: 1px solid #B9C5C1; border-bottom-width: 3px; border-radius: 5px;
+    color: var(--ink);
+  }
+
+  /* ---------- Thanh trên ---------- */
+  .topbar {
+    display: flex; align-items: center; gap: 20px; flex-wrap: wrap;
+    padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  .store { font-weight: 800; font-size: 18px; }
+  .seg { color: var(--muted); }
+  .seg strong { color: var(--ink); font-weight: 600; }
+  .spacer { flex: 1; }
+  .status { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 999px; font-weight: 600; font-size: 14px; }
+  .status::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+  .status.ok { color: var(--go); background: #E3F3EC; }
+  .status.warn { color: var(--warn); background: var(--warn-bg); }
+  .status.err { color: var(--err); background: var(--err-bg); }
+  .clock { font-weight: 600; min-width: 3.2em; text-align: right; }
+  .sim { display: flex; gap: 8px; align-items: center; padding-left: 16px; border-left: 1px dashed var(--line); font-size: 14px; color: var(--muted); }
+  .sim label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+
+  /* ---------- Bố cục chính ---------- */
+  .pos { display: grid; grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr); gap: 16px; padding: 16px 20px 20px; height: calc(100vh - 58px); }
+  .cart-pane, .pay-pane { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-m); min-height: 0; }
+  .cart-pane { display: flex; flex-direction: column; }
+  .scan { display: flex; gap: 10px; align-items: center; padding: 14px 16px 8px; }
+  .scan input {
+    flex: 1; padding: 12px 14px; font-size: 18px; border: 2px solid var(--ink); border-radius: var(--radius-s); background: #FCFDFC;
+  }
+  .samples { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 0 16px 10px; font-size: 13px; color: var(--muted); }
+  .chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 2px 10px; cursor: pointer; font-size: 13px; }
+  .chip:hover { border-color: var(--ink); }
+
+  .notice { margin: 0 16px 8px; padding: 10px 12px; border-radius: var(--radius-s); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .notice.err { background: var(--err-bg); color: var(--err); }
+  .notice.info { background: #E8EEF9; color: #1F4A9A; }
+  .notice .grow { flex: 1; font-weight: 600; }
+
+  .suggest { margin: 0 16px 8px; border: 1px solid var(--ink); border-radius: var(--radius-s); overflow: hidden; }
+  .suggest div { display: grid; grid-template-columns: 1fr auto auto; gap: 16px; padding: 8px 12px; cursor: pointer; }
+  .suggest div[aria-selected="true"] { background: var(--sel); }
+  .suggest small { color: var(--muted); }
+
+  .cart-wrap { flex: 1; overflow: auto; border-top: 1px solid var(--line); }
+  table.cart { width: 100%; border-collapse: collapse; }
+  .cart th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 500; font-size: 14px; color: var(--muted); padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .cart td { padding: 10px 12px; border-bottom: 1px solid #EEF2F0; vertical-align: top; }
+  .cart .num { text-align: right; white-space: nowrap; }
+  .cart tr.sel td { background: var(--sel); }
+  .cart tr.sel td:first-child { box-shadow: inset 4px 0 0 var(--ink); }
+  .cart .name { font-weight: 600; }
+  .cart .sub { display: block; font-size: 13px; color: var(--muted); font-weight: 400; }
+  .cart .disc { color: var(--err); font-size: 13px; display: block; }
+  .empty { padding: 48px 16px; text-align: center; color: var(--muted); }
+
+  .keys { display: flex; flex-wrap: wrap; gap: 8px 14px; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 14px; }
+  .keys button { border: 0; background: none; padding: 2px 0; cursor: pointer; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
+  .keys button:hover { color: var(--ink); }
+
+  /* ---------- Cột thanh toán ---------- */
+  .pay-pane { display: flex; flex-direction: column; padding: 16px; gap: 14px; overflow: auto; }
+  .tag {
+    position: relative; background: var(--tag); color: var(--tag-ink);
+    border-radius: 8px 8px 8px 22px; padding: 18px 20px 16px 26px;
+  }
+  .tag::before { /* lỗ treo của nhãn giá */
+    content: ""; position: absolute; left: 12px; top: 14px; width: 10px; height: 10px; border-radius: 50%;
+    background: var(--panel); box-shadow: inset 0 0 0 2px rgba(43,35,0,.35);
+  }
+  .tag .row { display: flex; justify-content: space-between; font-size: 15px; padding-left: 8px; }
+  .tag .due-label { margin-top: 10px; font-weight: 600; padding-left: 8px; }
+  .tag .due { font-size: 54px; font-weight: 800; line-height: 1.05; letter-spacing: -0.5px; text-align: right; }
+  .tag .due small { font-size: 28px; font-weight: 600; }
+  .paybtn {
+    display: flex; align-items: center; justify-content: space-between; width: 100%;
+    padding: 16px 16px; border-radius: var(--radius-m); border: 2px solid var(--ink); background: var(--panel);
+    font-size: 18px; font-weight: 600; cursor: pointer; text-align: left;
+  }
+  .paybtn.primary { background: var(--go); border-color: var(--go); color: #fff; }
+  .paybtn.primary kbd { color: var(--ink); }
+  .paybtn:disabled { opacity: .45; cursor: not-allowed; }
+  .paybtn .hint { display: block; font-size: 13px; font-weight: 400; opacity: .85; }
+  .facts { font-size: 14px; color: var(--muted); display: grid; gap: 4px; }
+  .facts strong { color: var(--ink); font-weight: 600; }
+  .last { border-top: 1px solid var(--line); padding-top: 12px; font-size: 14px; }
+  .last button { margin-top: 6px; }
+  .linkbtn { border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius-s); padding: 6px 10px; cursor: pointer; font-size: 14px; }
+
+  /* ---------- Hộp thoại ---------- */
+  .backdrop { position: fixed; inset: 0; background: rgba(20, 30, 32, .45); display: grid; place-items: center; padding: 16px; z-index: 10; }
+  .dialog { background: var(--panel); border-radius: 14px; width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 22px 24px; box-shadow: 0 18px 50px rgba(0,0,0,.25); }
+  .dialog h2 { margin: 0 0 14px; font-size: 22px; }
+  .dialog .line { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0; }
+  .dialog .big { font-size: 32px; font-weight: 800; }
+  .dialog input[type=text], .dialog input[type=password], .dialog input[type=number], .dialog select {
+    width: 100%; padding: 10px 12px; font-size: 20px; border: 2px solid var(--ink); border-radius: var(--radius-s);
+  }
+  .quick { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  .quick button { padding: 8px 12px; border: 1px solid var(--ink); background: var(--panel); border-radius: var(--radius-s); cursor: pointer; font-weight: 600; }
+  .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px; flex-wrap: wrap; }
+  .btn { padding: 12px 18px; border-radius: var(--radius-s); border: 2px solid var(--ink); background: var(--panel); font-weight: 600; cursor: pointer; }
+  .btn.go { background: var(--go); border-color: var(--go); color: #fff; }
+  .btn.go:hover { background: var(--go-dark); }
+  .btn:disabled { opacity: .5; cursor: progress; }
+  .err-text { color: var(--err); font-weight: 600; min-height: 1.4em; margin-top: 6px; }
+  .muted { color: var(--muted); }
+  .qrbox { display: grid; grid-template-columns: 180px 1fr; gap: 18px; align-items: center; }
+  .qrbox svg { width: 180px; height: 180px; border: 1px solid var(--line); border-radius: 8px; }
+  .waiting { display: flex; gap: 10px; align-items: center; color: var(--warn); font-weight: 600; }
+  .waiting::before { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 3px solid currentColor; border-right-color: transparent; animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .ret-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  .ret-table td { padding: 6px 4px; border-bottom: 1px solid #EEF2F0; }
+  .ret-table input { width: 90px; font-size: 16px; padding: 4px 6px; border: 1px solid var(--ink); border-radius: 4px; }
+  .helpgrid { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; }
+
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 12px 18px; border-radius: var(--radius-m); font-weight: 600; z-index: 20; max-width: calc(100vw - 32px); }
+  .toast.warn { background: var(--warn); }
+  .toast.err { background: var(--err); }
+
+  .locked { position: fixed; inset: 0; background: var(--ink); color: #fff; display: grid; place-items: center; z-index: 30; }
+  .locked .box { width: min(360px, 90vw); text-align: center; }
+  .locked input { width: 100%; font-size: 28px; text-align: center; padding: 10px; border-radius: 8px; border: 0; margin-top: 12px; letter-spacing: 8px; }
+
+  @media (max-width: 900px) {
+    .pos { grid-template-columns: minmax(0, 1fr); height: auto; padding: 12px 16px 16px; }
+    .topbar { padding: 10px 16px; gap: 10px 16px; }
+    .tag .due { font-size: 44px; }
+    .cart-wrap { max-height: 50vh; }
+    .sim { border-left: 0; padding-left: 0; }
+    .qrbox { grid-template-columns: 1fr; justify-items: center; }
+  }
+  @media (prefers-reduced-motion: reduce) { .waiting::before { animation: none; } }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="store">Minimart Lan</span>
+  <span class="seg">Quầy <strong>1</strong></span>
+  <span class="seg">Ca của <strong>Hà</strong> từ <strong>07:58</strong></span>
+  <span class="spacer"></span>
+  <span id="syncStatus" class="status ok">Đã đồng bộ</span>
+  <span id="printerStatus" class="status ok">Máy in sẵn sàng</span>
+  <span id="clock" class="clock"></span>
+  <span class="sim" title="Các nút giả lập chỉ có trong bản mẫu">
+    Giả lập:
+    <label><input type="checkbox" id="simOffline"> Mất mạng</label>
+    <label><input type="checkbox" id="simPrinter"> Lỗi máy in</label>
+  </span>
+</header>
+
+<main class="pos">
+  <section class="cart-pane" aria-label="Giỏ hàng">
+    <div class="scan">
+      <input id="scan" autocomplete="off" placeholder="Quét mã hoặc gõ tên hàng (gõ không dấu được)" aria-label="Quét mã hoặc tìm hàng">
+      <kbd>F2</kbd>
+    </div>
+    <div class="samples" id="samples">Thử nhanh:</div>
+    <div id="notice" class="notice" hidden></div>
+    <div id="suggest" class="suggest" role="listbox" hidden></div>
+    <div class="cart-wrap">
+      <table class="cart" id="cartTable">
+        <thead><tr><th style="width:44px">#</th><th>Hàng</th><th class="num">Đơn giá</th><th class="num">Số lượng</th><th class="num">Thành tiền</th></tr></thead>
+        <tbody id="cartBody"></tbody>
+      </table>
+      <div id="empty" class="empty">Giỏ hàng trống. Quét mã hoặc gõ tên hàng để bắt đầu.</div>
+    </div>
+    <div class="keys">
+      <button data-act="qty"><kbd>F3</kbd> Nhập số lượng</button>
+      <button data-act="inc"><kbd>+</kbd><kbd>−</kbd> Đổi số lượng</button>
+      <button data-act="del"><kbd>Del</kbd> Xóa dòng</button>
+      <button data-act="linedisc"><kbd>F4</kbd> Giảm giá dòng</button>
+      <button data-act="orderdisc"><kbd>F5</kbd> Giảm giá đơn</button>
+      <button data-act="hold"><kbd>F6</kbd> Giữ đơn</button>
+      <button data-act="held"><kbd>F7</kbd> Đơn đang giữ <span id="heldCount"></span></button>
+      <button data-act="return"><kbd>F8</kbd> Trả hàng</button>
+      <button data-act="lock"><kbd>F12</kbd> Khóa màn hình</button>
+      <button data-act="help"><kbd>F1</kbd> Phím tắt</button>
+    </div>
+  </section>
+
+  <aside class="pay-pane" aria-label="Thanh toán">
+    <div class="tag" aria-live="polite">
+      <div class="row"><span>Tiền hàng</span><span id="subtotal">0đ</span></div>
+      <div class="row"><span>Giảm giá</span><span id="discount">0đ</span></div>
+      <div class="due-label">Khách trả</div>
+      <div class="due" id="due">0<small>đ</small></div>
+    </div>
+    <button class="paybtn primary" data-act="cash"><span>Tiền mặt<span class="hint">Nhập tiền khách đưa, tính tiền thối</span></span><kbd>F9</kbd></button>
+    <button class="paybtn" data-act="qr" id="qrBtn"><span>Chuyển khoản QR<span class="hint" id="qrHint">Chỉ ghi nhận khi ngân hàng xác nhận</span></span><kbd>F10</kbd></button>
+    <button class="paybtn" data-act="other"><span>Cách khác<span class="hint">Thẻ, chuyển khoản xác nhận tay</span></span><kbd>F11</kbd></button>
+    <div class="facts" id="facts"></div>
+    <div class="last" id="last"></div>
+  </aside>
+</main>
+
+<div id="modalRoot"></div>
+<div id="toastRoot"></div>
+
+<script>
+(() => {
+  // ------------------------------------------------------------------
+  // Dữ liệu mẫu (giả). Tiền = số nguyên đồng; số lượng lưu theo phần nghìn (qtyMilli).
+  // ------------------------------------------------------------------
+  const PRODUCTS = [
+    { id: 'p1', name: 'Sữa tươi tiệt trùng 1L', unit: 'hộp', price: 32000, stock: 18 },
+    { id: 'p2', name: 'Bánh mì gối', unit: 'gói', price: 18500, stock: 9 },
+    { id: 'p3', name: 'Gạo ST25', unit: 'kg', price: 36000, stock: 48.75, weighed: true },
+    { id: 'p4', name: 'Mì tôm chua cay', unit: 'gói', price: 4500, stock: 287 },
+    { id: 'p5', name: 'Nước suối 500ml', unit: 'chai', price: 5000, stock: 120 },
+    { id: 'p6', name: 'Nước ngọt có ga lon 330ml', unit: 'lon', price: 10000, stock: 64 },
+    { id: 'p7', name: 'Cà phê sữa lon 235ml', unit: 'lon', price: 14000, stock: 40 },
+    { id: 'p8', name: 'Trứng gà vỉ 10 quả', unit: 'vỉ', price: 32000, stock: 22 },
+    { id: 'p9', name: 'Dầu ăn 1L', unit: 'chai', price: 52000, stock: 15 },
+    { id: 'p10', name: 'Nước mắm 500ml', unit: 'chai', price: 38000, stock: 30 },
+    { id: 'p11', name: 'Đường trắng 1kg', unit: 'gói', price: 25000, stock: 26 },
+    { id: 'p12', name: 'Bột giặt 800g', unit: 'túi', price: 49000, stock: 12 },
+    { id: 'p13', name: 'Giấy vệ sinh lốc 10 cuộn', unit: 'lốc', price: 65000, stock: 8 },
+    { id: 'p14', name: 'Bánh quy bơ hộp 300g', unit: 'hộp', price: 45000, stock: 0 },
+    { id: 'p15', name: 'Sữa chua lốc 4 hộp', unit: 'lốc', price: 28000, stock: 14 },
+    { id: 'p16', name: 'Kem đánh răng 180g', unit: 'tuýp', price: 32000, stock: 19 },
+    { id: 'p17', name: 'Túi nilon', unit: 'cái', price: 1000, stock: null },
+  ];
+  const BARCODES = {
+    '8930000000011': ['p1', 1000], '8930000000028': ['p1', 12000],
+    '8930000000035': ['p2', 1000], '2000001': ['p3', 0],
+    '8930000000042': ['p4', 1000], '8930000000059': ['p4', 30000],
+    '8930000000066': ['p5', 1000], '8930000000073': ['p6', 1000],
+    '8930000000080': ['p7', 1000], '8930000000097': ['p8', 1000],
+    '8930000000103': ['p9', 1000], '8930000000110': ['p10', 1000],
+    '8930000000127': ['p11', 1000], '8930000000134': ['p12', 1000],
+    '8930000000141': ['p13', 1000], '8930000000158': ['p14', 1000],
+    '8930000000165': ['p15', 1000], '8930000000172': ['p16', 1000],
+  };
+  const SAMPLES = [
+    ['8930000000011', 'Sữa 1L'], ['8930000000028', 'Thùng sữa 12'], ['2000001', 'Gạo (cân)'],
+    ['8930000000059', 'Thùng mì 30'], ['8930000000035', 'Bánh mì'], ['8931234567890', 'Mã chưa có'],
+  ];
+  const MANAGER = { name: 'Anh Tú (quản lý)', pin: '2222' };
+  const CASHIER_PIN = '3333';
+  const DISCOUNT_LIMIT_PCT = 5;
+  const byId = Object.fromEntries(PRODUCTS.map((p) => [p.id, p]));
+
+  // ------------------------------------------------------------------
+  // Trạng thái
+  // ------------------------------------------------------------------
+  const st = {
+    cart: [], sel: -1, orderDiscount: 0, held: [], orders: [], docSeq: 41, retSeq: 2,
+    pending: 0, online: true, printerOk: true, txn: newTxn(), saving: false, modal: null,
+  };
+
+  // ------------------------------------------------------------------
+  // Tiện ích
+  // ------------------------------------------------------------------
+  const $ = (s) => document.querySelector(s);
+  const fmt = (n) => (n < 0 ? '−' : '') + Math.abs(Math.round(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.') + 'đ';
+  const fmtQty = (milli, weighed) => weighed ? (milli / 1000).toLocaleString('vi-VN', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) : (milli / 1000).toLocaleString('vi-VN');
+  const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+  const gross = (price, milli) => Math.floor((price * milli * 2 + 1000) / 2000); // làm tròn nửa lên
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function newTxn() { return (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random())); }
+  function dayKey() { const d = new Date(); return String(d.getFullYear() % 100).padStart(2, '0') + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0'); }
+  function store(key, val) { try { val === undefined ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(val)); } catch (e) { /* trình xem không cho lưu: bỏ qua */ } }
+  function load(key) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+
+  function totals() {
+    const lines = st.cart.map((l) => ({ ...l, gross: gross(byId[l.id].price, l.qtyMilli) }));
+    const subtotal = lines.reduce((s, l) => s + l.gross, 0);
+    const lineDisc = lines.reduce((s, l) => s + (l.lineDiscount || 0), 0);
+    const discount = Math.min(subtotal, lineDisc + st.orderDiscount);
+    return { lines, subtotal, discount, due: subtotal - discount };
+  }
+
+  // ------------------------------------------------------------------
+  // Hiển thị
+  // ------------------------------------------------------------------
+  function render() {
+    const t = totals();
+    const body = $('#cartBody');
+    body.innerHTML = t.lines.map((l, i) => {
+      const p = byId[l.id];
+      return `<tr class="${i === st.sel ? 'sel' : ''}" data-i="${i}">
+        <td>${i + 1}</td>
+        <td><span class="name">${esc(p.name)}</span><span class="sub">${l.barcode ? 'Mã ' + esc(l.barcode) : 'Chọn theo tên'}${p.stock === null ? '' : ' — còn ' + fmtQty(Math.round(p.stock * 1000), p.weighed) + ' ' + p.unit}</span>
+          ${l.lineDiscount ? `<span class="disc">Giảm ${fmt(l.lineDiscount)}</span>` : ''}</td>
+        <td class="num">${fmt(p.price)}/${p.unit}</td>
+        <td class="num">${fmtQty(l.qtyMilli, p.weighed)} ${p.unit}</td>
+        <td class="num"><strong>${fmt(l.gross - (l.lineDiscount || 0))}</strong></td></tr>`;
+    }).join('');
+    $('#empty').hidden = st.cart.length > 0;
+    $('#subtotal').textContent = fmt(t.subtotal);
+    $('#discount').textContent = t.discount ? fmt(-t.discount) : '0đ';
+    $('#due').innerHTML = fmt(t.due).replace('đ', '') + '<small>đ</small>';
+    $('#facts').innerHTML = `<span><strong>${st.cart.length}</strong> dòng hàng${st.held.length ? `, <strong>${st.held.length}</strong> đơn đang giữ` : ''}</span>
+      <span>Giảm tự làm tối đa ${DISCOUNT_LIMIT_PCT}% tiền hàng; nhiều hơn cần quản lý</span>`;
+    $('#heldCount').textContent = st.held.length ? `(${st.held.length})` : '';
+    const last = st.orders[st.orders.length - 1];
+    $('#last').innerHTML = last
+      ? `Đơn gần nhất: <strong>${last.docNo}</strong>, ${fmt(last.total)} (${last.methodLabel})<br><button class="linkbtn" data-act="reprint"><kbd>Ctrl</kbd>+<kbd>P</kbd> In lại bill</button>`
+      : '<span class="muted">Chưa có đơn nào trong ca.</span>';
+    const sync = $('#syncStatus');
+    if (!st.online) { sync.className = 'status warn'; sync.textContent = st.pending ? `Mất mạng, chờ gửi ${st.pending}` : 'Mất mạng, vẫn bán bình thường'; }
+    else if (st.pending) { sync.className = 'status warn'; sync.textContent = `Đang gửi ${st.pending}`; }
+    else { sync.className = 'status ok'; sync.textContent = 'Đã đồng bộ'; }
+    const pr = $('#printerStatus');
+    pr.className = 'status ' + (st.printerOk ? 'ok' : 'err');
+    pr.textContent = st.printerOk ? 'Máy in sẵn sàng' : 'Máy in lỗi';
+    $('#qrHint').textContent = st.online ? 'Chỉ ghi nhận khi ngân hàng xác nhận' : 'Không dùng được khi mất mạng';
+    const hasItems = st.cart.length > 0;
+    document.querySelectorAll('.paybtn').forEach((b) => (b.disabled = !hasItems || st.saving));
+    if (!st.restorePending) store('draftCart', st.cart.length ? { txn: st.txn, cart: st.cart, orderDiscount: st.orderDiscount } : undefined);
+  }
+
+  function toast(msg, kind = '') {
+    const el = document.createElement('div');
+    el.className = 'toast ' + kind;
+    el.setAttribute('role', 'status');
+    el.textContent = msg;
+    $('#toastRoot').replaceChildren(el);
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => el.remove(), 3500);
+  }
+
+  function notice(html, kind = 'err') {
+    const n = $('#notice');
+    if (!html) { n.hidden = true; n.innerHTML = ''; return; }
+    n.className = 'notice ' + kind; n.innerHTML = html; n.hidden = false;
+  }
+
+  // ------------------------------------------------------------------
+  // Hộp thoại
+  // ------------------------------------------------------------------
+  function openModal(html, { onKey, onOpen } = {}) {
+    closeModal();
+    const root = $('#modalRoot');
+    root.innerHTML = `<div class="backdrop"><div class="dialog" role="dialog" aria-modal="true">${html}</div></div>`;
+    st.modal = { onKey };
+    const first = root.querySelector('[autofocus]') || root.querySelector('input, button');
+    if (first) first.focus();
+    if (onOpen) onOpen(root);
+    return root;
+  }
+  function closeModal() {
+    $('#modalRoot').innerHTML = '';
+    st.modal = null;
+    if (!$('.locked')) $('#scan').focus();
+  }
+
+  /** Quản lý nhập PIN tại chỗ. Trả về Promise<boolean>. */
+  function askManager(reason) {
+    return new Promise((resolve) => {
+      let tries = 0;
+      const root = openModal(`
+        <h2>Cần quản lý duyệt</h2>
+        <p>${esc(reason)}</p>
+        <label class="muted" for="mgrSel">Người duyệt</label>
+        <select id="mgrSel"><option>${MANAGER.name}</option></select>
+        <label class="muted" for="mgrPin" style="display:block;margin-top:10px">Mã PIN (bản mẫu: ${MANAGER.pin})</label>
+        <input id="mgrPin" type="password" inputmode="numeric" maxlength="6" autofocus>
+        <div class="err-text" id="mgrErr"></div>
+        <div class="actions"><button class="btn" data-x="cancel">Hủy (Esc)</button><button class="btn go" data-x="ok">Duyệt (Enter)</button></div>`, {
+        onKey: (e) => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') { closeModal(); resolve(false); } },
+      });
+      const ok = () => {
+        if ($('#mgrPin').value === MANAGER.pin) { closeModal(); resolve(true); return; }
+        tries++;
+        $('#mgrErr').textContent = tries >= 5 ? 'Tạm khóa 5 phút do nhập sai nhiều lần.' : `Sai mã PIN. Còn ${5 - tries} lần thử.`;
+        $('#mgrPin').value = '';
+        if (tries >= 5) setTimeout(() => { closeModal(); resolve(false); }, 1200);
+      };
+      root.querySelector('[data-x=ok]').onclick = ok;
+      root.querySelector('[data-x=cancel]').onclick = () => { closeModal(); resolve(false); };
+    });
+  }
+
+  function askNumber({ title, label, value = '', hint = '' }) {
+    return new Promise((resolve) => {
+      const root = openModal(`<h2>${esc(title)}</h2><label class="muted" for="numIn">${esc(label)}</label>
+        <input id="numIn" type="text" inputmode="decimal" value="${esc(value)}" autofocus>
+        ${hint ? `<p class="muted">${esc(hint)}</p>` : ''}<div class="err-text" id="numErr"></div>
+        <div class="actions"><button class="btn" data-x="cancel">Hủy (Esc)</button><button class="btn go" data-x="ok">Xong (Enter)</button></div>`, {
+        onKey: (e) => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') { closeModal(); resolve(null); } },
+      });
+      const inp = root.querySelector('#numIn'); inp.select();
+      const ok = () => {
+        const raw = inp.value.trim().replace(/\./g, '').replace(',', '.');
+        const v = Number(raw);
+        if (!raw || !Number.isFinite(v) || v < 0) { root.querySelector('#numErr').textContent = 'Nhập một số hợp lệ.'; return; }
+        closeModal(); resolve(v);
+      };
+      root.querySelector('[data-x=ok]').onclick = ok;
+      root.querySelector('[data-x=cancel]').onclick = () => { closeModal(); resolve(null); };
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Quét mã và tìm hàng
+  // ------------------------------------------------------------------
+  let suggestions = [], sugSel = 0;
+
+  async function addProduct(id, qtyMilli, barcode) {
+    const p = byId[id];
+    if (p.weighed && !qtyMilli) {
+      const kg = await askNumber({ title: p.name, label: 'Khối lượng (kg)', value: '1', hint: `${fmt(p.price)}/kg. Giai đoạn 4 sẽ đọc mã cân điện tử.` });
+      if (kg === null || kg <= 0) return;
+      qtyMilli = Math.round(kg * 1000);
+    }
+    const i = st.cart.findIndex((l) => l.id === id && !p.weighed && !l.lineDiscount);
+    if (i >= 0) { st.cart[i].qtyMilli += qtyMilli; st.sel = i; }
+    else { st.cart.push({ id, qtyMilli, barcode: barcode || null, lineDiscount: 0 }); st.sel = st.cart.length - 1; }
+    if (p.stock !== null && p.stock <= 0) notice(`<span class="grow">${esc(p.name)} đang hết trong sổ kho. Vẫn bán được — hệ thống sẽ đề nghị kiểm kê món này.</span>`, 'info');
+    else notice('');
+    render();
+  }
+
+  function onScanEnter() {
+    const v = $('#scan').value.trim();
+    if (!v) return;
+    if (!$('#suggest').hidden && suggestions.length) { pick(sugSel); return; }
+    const hit = BARCODES[v];
+    $('#scan').value = '';
+    hideSuggest();
+    if (hit) { addProduct(hit[0], hit[1], v); return; }
+    if (/^\d{6,14}$/.test(v)) {
+      notice(`<span class="grow">Mã ${esc(v)} chưa có trong danh mục.</span>
+        <button class="linkbtn" data-act="findname">Tìm theo tên</button>
+        <button class="linkbtn" data-act="quickadd" data-code="${esc(v)}">Thêm nhanh (cần quản lý)</button>
+        <button class="linkbtn" data-act="dismiss">Bỏ qua</button>`);
+      return;
+    }
+    searchName(v, true);
+  }
+
+  function searchName(q, forceShow) {
+    const n = norm(q);
+    suggestions = n.length < 2 ? [] : PRODUCTS.filter((p) => norm(p.name).includes(n)).slice(0, 6);
+    sugSel = 0;
+    const box = $('#suggest');
+    if (!suggestions.length) { box.hidden = true; if (forceShow) notice(`<span class="grow">Không tìm thấy hàng khớp "${esc(q)}".</span>`); return; }
+    box.innerHTML = suggestions.map((p, i) => `<div role="option" aria-selected="${i === 0}" data-pick="${i}">
+      <span>${esc(p.name)}</span><small>${p.stock === null ? '' : 'còn ' + fmtQty(Math.round(p.stock * 1000), p.weighed) + ' ' + p.unit}</small><strong>${fmt(p.price)}</strong></div>`).join('');
+    box.hidden = false;
+  }
+  function hideSuggest() { $('#suggest').hidden = true; suggestions = []; }
+  function pick(i) { const p = suggestions[i]; $('#scan').value = ''; hideSuggest(); if (p) addProduct(p.id, p.weighed ? 0 : 1000, null); }
+  function moveSug(d) {
+    if ($('#suggest').hidden) return false;
+    sugSel = (sugSel + d + suggestions.length) % suggestions.length;
+    $('#suggest').querySelectorAll('[data-pick]').forEach((el, i) => el.setAttribute('aria-selected', String(i === sugSel)));
+    return true;
+  }
+
+  // ------------------------------------------------------------------
+  // Sửa giỏ
+  // ------------------------------------------------------------------
+  function changeQty(delta) {
+    const l = st.cart[st.sel]; if (!l) return;
+    const p = byId[l.id];
+    const step = p.weighed ? 100 : 1000;
+    l.qtyMilli += delta * step;
+    if (l.qtyMilli <= 0) { st.cart.splice(st.sel, 1); st.sel = Math.min(st.sel, st.cart.length - 1); }
+    render();
+  }
+  async function setQty() {
+    const l = st.cart[st.sel]; if (!l) return toast('Chọn một dòng trước (mũi tên lên/xuống).', 'warn');
+    const p = byId[l.id];
+    const v = await askNumber({ title: p.name, label: p.weighed ? 'Khối lượng (kg)' : `Số lượng (${p.unit})`, value: String(l.qtyMilli / 1000).replace('.', ',') });
+    if (v === null) return;
+    if (v === 0) st.cart.splice(st.sel, 1); else l.qtyMilli = Math.round(v * 1000);
+    st.sel = Math.min(st.sel, st.cart.length - 1);
+    render();
+  }
+  function delLine() { if (st.sel < 0) return; st.cart.splice(st.sel, 1); st.sel = Math.min(st.sel, st.cart.length - 1); render(); }
+
+  async function applyDiscount(kind) {
+    if (!st.cart.length) return;
+    const t = totals();
+    let target;
+    if (kind === 'line') {
+      target = st.cart[st.sel]; if (!target) return toast('Chọn một dòng trước.', 'warn');
+    }
+    const v = await askNumber({ title: kind === 'line' ? 'Giảm giá dòng' : 'Giảm giá đơn', label: 'Số tiền giảm (đồng)', value: '', hint: `Thu ngân tự giảm tới ${DISCOUNT_LIMIT_PCT}% tiền hàng (${fmt(Math.floor(t.subtotal * DISCOUNT_LIMIT_PCT / 100))}).` });
+    if (v === null) return;
+    const amount = Math.round(v);
+    const otherDisc = t.discount - (kind === 'line' ? (target.lineDiscount || 0) : st.orderDiscount);
+    const newTotalDisc = otherDisc + amount;
+    if (newTotalDisc > t.subtotal) return toast('Giảm giá lớn hơn tiền hàng.', 'err');
+    if (newTotalDisc * 100 > t.subtotal * DISCOUNT_LIMIT_PCT) {
+      const pct = (newTotalDisc * 100 / t.subtotal).toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+      const ok = await askManager(`Tổng giảm ${fmt(newTotalDisc)} (${pct}%) vượt hạn mức ${DISCOUNT_LIMIT_PCT}% của thu ngân.`);
+      if (!ok) return;
+    }
+    if (kind === 'line') target.lineDiscount = amount; else st.orderDiscount = amount;
+    render();
+  }
+
+  // ------------------------------------------------------------------
+  // Giữ đơn
+  // ------------------------------------------------------------------
+  function holdCart() {
+    if (!st.cart.length) return;
+    const t = totals();
+    st.held.push({ cart: st.cart, orderDiscount: st.orderDiscount, txn: st.txn, at: new Date(), due: t.due });
+    resetCart();
+    toast('Đã giữ đơn. Mở lại bằng F7.');
+  }
+  function showHeld() {
+    if (!st.held.length) return toast('Không có đơn đang giữ.');
+    if (st.cart.length) return toast('Giỏ hiện tại còn hàng. Giữ đơn này (F6) trước khi mở đơn khác.', 'warn');
+    const root = openModal(`<h2>Đơn đang giữ</h2>${st.held.map((h, i) => `<div class="line"><span>${i + 1}. ${h.cart.length} dòng, giữ lúc ${h.at.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span>
+      <span><strong>${fmt(h.due)}</strong> <button class="linkbtn" data-open="${i}">Mở</button></span></div>`).join('')}
+      <div class="actions"><button class="btn" data-x="cancel">Đóng (Esc)</button></div>`, { onKey: (e) => { if (e.key === 'Escape') closeModal(); } });
+    root.querySelector('[data-x=cancel]').onclick = closeModal;
+    root.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => {
+      const h = st.held.splice(Number(b.dataset.open), 1)[0];
+      st.cart = h.cart; st.orderDiscount = h.orderDiscount; st.txn = h.txn; st.sel = 0;
+      closeModal(); render();
+    }));
+  }
+
+  function resetCart() { st.cart = []; st.sel = -1; st.orderDiscount = 0; st.txn = newTxn(); notice(''); render(); }
+
+  // ------------------------------------------------------------------
+  // Thanh toán
+  // ------------------------------------------------------------------
+  function suggestCash(due) {
+    const out = new Set();
+    [10000, 50000, 100000, 200000, 500000].forEach((m) => { const v = Math.ceil(due / m) * m; if (v > due) out.add(v); });
+    return [...out].sort((a, b) => a - b).slice(0, 4);
+  }
+
+  function payCash() {
+    const t = totals(); if (!st.cart.length) return;
+    const root = openModal(`<h2>Thanh toán tiền mặt</h2>
+      <div class="line"><span>Khách trả</span><span class="big">${fmt(t.due)}</span></div>
+      <label class="muted" for="tendered">Khách đưa</label>
+      <input id="tendered" type="text" inputmode="numeric" value="${t.due}" autofocus>
+      <div class="quick"><button data-v="${t.due}">Đủ tiền</button>${suggestCash(t.due).map((v) => `<button data-v="${v}">${fmt(v)}</button>`).join('')}</div>
+      <div class="line"><span>Tiền thối</span><span class="big" id="change">0đ</span></div>
+      <div class="err-text" id="cashErr"></div>
+      <div class="actions"><button class="btn" data-x="cancel">Quay lại (Esc)</button><button class="btn go" data-x="ok" id="cashOk">Hoàn tất (Enter)</button></div>`, {
+      onKey: (e) => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') closeModal(); },
+    });
+    const inp = root.querySelector('#tendered'); inp.select();
+    const val = () => Number(inp.value.replace(/\D/g, '') || 0);
+    const upd = () => {
+      const c = val() - t.due;
+      root.querySelector('#change').textContent = c >= 0 ? fmt(c) : '—';
+      root.querySelector('#cashErr').textContent = c < 0 ? `Khách đưa chưa đủ tiền, còn thiếu ${fmt(-c)}.` : '';
+    };
+    inp.oninput = upd; upd();
+    root.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { inp.value = b.dataset.v; upd(); inp.focus(); }));
+    const ok = () => {
+      if (val() < t.due) { upd(); return; }
+      commit({ methodLabel: 'tiền mặt', tendered: val(), change: val() - t.due }, root.querySelector('#cashOk'));
+    };
+    root.querySelector('[data-x=ok]').onclick = ok;
+    root.querySelector('[data-x=cancel]').onclick = closeModal;
+  }
+
+  function fakeQr(seed) {
+    const n = 25, cell = 7; let x = (seed % 2147483646) + 1, rects = '';
+    const rnd = () => (x = (x * 48271) % 2147483647) / 2147483647;
+    const origins = [[0, 0], [0, n - 7], [n - 7, 0]];
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      const o = origins.find(([or, oc]) => r >= or && r < or + 7 && c >= oc && c < oc + 7);
+      let on;
+      if (o) { const lr = r - o[0], lc = c - o[1]; on = lr === 0 || lr === 6 || lc === 0 || lc === 6 || (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4); }
+      else on = rnd() > 0.52;
+      if (on) rects += `<rect x="${c * cell + 6}" y="${r * cell + 6}" width="${cell}" height="${cell}"/>`;
+    }
+    return `<svg viewBox="0 0 ${n * cell + 12} ${n * cell + 12}" role="img" aria-label="Mã QR mô phỏng"><rect width="100%" height="100%" fill="#fff"/><g fill="#1E2B2F">${rects}</g></svg>`;
+  }
+
+  function payQr() {
+    const t = totals(); if (!st.cart.length) return;
+    if (!st.online) {
+      const root = openModal(`<h2>Không xác minh được chuyển khoản</h2>
+        <p>Quầy đang mất mạng nên không nhận được xác nhận từ ngân hàng. Chọn một cách:</p>
+        <div class="actions" style="justify-content:flex-start">
+          <button class="btn go" data-x="cash">Thu tiền mặt (F9)</button>
+          <button class="btn" data-x="manual">Quản lý xác nhận tay</button>
+          <button class="btn" data-x="cancel">Quay lại (Esc)</button></div>
+        <p class="muted">Xác nhận tay chỉ dùng khi quản lý đã thấy tiền về tài khoản cửa hàng. Đơn được đánh dấu "chờ đối soát".</p>`,
+        { onKey: (e) => { if (e.key === 'Escape') closeModal(); } });
+      root.querySelector('[data-x=cash]').onclick = () => { closeModal(); payCash(); };
+      root.querySelector('[data-x=manual]').onclick = () => { closeModal(); manualTransfer(); };
+      root.querySelector('[data-x=cancel]').onclick = closeModal;
+      return;
+    }
+    const code = 100000 + st.docSeq + 1;
+    let left = 600;
+    const root = openModal(`<h2>Chuyển khoản QR</h2>
+      <div class="qrbox">${fakeQr(code)}
+        <div><div class="muted">Số tiền đúng</div><div class="big">${fmt(t.due)}</div>
+        <div class="muted" style="margin-top:6px">Nội dung: TT ${code}</div>
+        <div class="waiting" id="qrWait" style="margin-top:12px">Đang chờ ngân hàng xác nhận</div>
+        <div class="muted" id="qrLeft"></div></div></div>
+      <p class="muted">Màn hình chỉ chuyển sang "đã nhận" khi cổng thanh toán gửi xác nhận có chữ ký hợp lệ. Ảnh chụp màn hình của khách không được tính.</p>
+      <div class="actions"><button class="btn" data-x="cancel">Hủy, chọn cách khác (Esc)</button>
+        <button class="btn go" data-x="sim">Giả lập: ngân hàng báo đã nhận</button></div>`, {
+      onKey: (e) => { if (e.key === 'Escape') cancel(); },
+    });
+    const tick = setInterval(() => { left--; const el = root.querySelector('#qrLeft'); if (el) el.textContent = `Hết hạn sau ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; if (left <= 0) cancel(); }, 1000);
+    const cancel = () => { clearInterval(tick); closeModal(); toast('Đã hủy yêu cầu QR. Nếu tiền vẫn về, hệ thống sẽ đưa vào danh sách cần hoàn.', 'warn'); };
+    root.querySelector('[data-x=cancel]').onclick = cancel;
+    root.querySelector('[data-x=sim]').onclick = (e) => {
+      clearInterval(tick);
+      root.querySelector('#qrWait').textContent = 'Đã nhận xác nhận từ ngân hàng';
+      commit({ methodLabel: 'chuyển khoản đã xác minh' }, e.currentTarget);
+    };
+  }
+
+  async function manualTransfer() {
+    const t = totals();
+    const ok = await askManager(`Xác nhận đã nhận chuyển khoản ${fmt(t.due)} vào tài khoản cửa hàng. Đơn sẽ mang trạng thái "chờ đối soát".`);
+    if (ok) commit({ methodLabel: 'chuyển khoản xác nhận tay' });
+  }
+
+  function payOther() {
+    const t = totals(); if (!st.cart.length) return;
+    const root = openModal(`<h2>Cách thanh toán khác</h2>
+      <div class="line"><span>Khách trả</span><span class="big">${fmt(t.due)}</span></div>
+      <label class="muted" for="slip">Thẻ: số hóa đơn trên phiếu máy cà thẻ</label>
+      <input id="slip" type="text" autofocus placeholder="Ví dụ 778812">
+      <div class="err-text" id="slipErr"></div>
+      <div class="actions"><button class="btn" data-x="cancel">Quay lại (Esc)</button>
+        <button class="btn" data-x="manual">Chuyển khoản xác nhận tay</button>
+        <button class="btn go" data-x="card">Thẻ, hoàn tất</button></div>`, { onKey: (e) => { if (e.key === 'Escape') closeModal(); } });
+    root.querySelector('[data-x=cancel]').onclick = closeModal;
+    root.querySelector('[data-x=manual]').onclick = () => { closeModal(); manualTransfer(); };
+    root.querySelector('[data-x=card]').onclick = (e) => {
+      const v = root.querySelector('#slip').value.trim();
+      if (!v) { root.querySelector('#slipErr').textContent = 'Nhập số hóa đơn máy cà thẻ.'; return; }
+      commit({ methodLabel: 'thẻ, phiếu ' + v }, e.currentTarget);
+    };
+  }
+
+  /** Lưu đơn: nút khóa lại; chỉ khi "CSDL" trả về mới báo đã lưu, mở két, in. */
+  function commit(info, btn) {
+    if (st.saving) return;
+    st.saving = true;
+    if (btn) { btn.disabled = true; btn.textContent = 'Đang lưu…'; }
+    const t = totals();
+    const lines = t.lines.map((l) => ({ id: l.id, qtyMilli: l.qtyMilli, net: l.gross - (l.lineDiscount || 0), returnedMilli: 0, refunded: 0 }));
+    // Phân bổ giảm giá đơn xuống dòng (phần dư lớn nhất) để trả hàng hoàn đúng
+    const w = lines.map((l) => l.net); const sw = w.reduce((a, b) => a + b, 0);
+    if (st.orderDiscount && sw > 0) {
+      const base = w.map((x) => Math.floor(st.orderDiscount * x / sw));
+      let left = st.orderDiscount - base.reduce((a, b) => a + b, 0);
+      w.map((x, i) => ({ i, r: (st.orderDiscount * x) % sw })).sort((a, b) => b.r - a.r || a.i - b.i).forEach(({ i }) => { if (left > 0) { base[i]++; left--; } });
+      lines.forEach((l, i) => (l.net -= base[i]));
+    }
+    setTimeout(() => { // mô phỏng COMMIT + fsync
+      st.docSeq++;
+      const docNo = `HD-Q1-${dayKey()}-${String(st.docSeq).padStart(4, '0')}`;
+      st.orders.push({ docNo, total: t.due, methodLabel: info.methodLabel, lines, txn: st.txn, at: new Date() });
+      st.cart.forEach((l) => { const p = byId[l.id]; if (p.stock !== null) p.stock = Math.round((p.stock * 1000 - l.qtyMilli)) / 1000; });
+      st.pending++;
+      st.saving = false;
+      closeModal();
+      resetCart();
+      const changeTxt = info.change ? ` Tiền thối ${fmt(info.change)}.` : '';
+      if (st.printerOk) toast(`Đã lưu ${docNo}.${changeTxt} Đang in bill.`);
+      else toast(`Đã lưu ${docNo}.${changeTxt} Máy in lỗi, in lại bằng Ctrl+P khi máy in sẵn sàng.`, 'warn');
+      trySync();
+    }, 350);
+  }
+
+  function trySync() {
+    render();
+    if (!st.online || !st.pending) return;
+    clearTimeout(trySync.t);
+    trySync.t = setTimeout(() => { if (st.online) { st.pending = 0; render(); } }, 1200);
+  }
+
+  function reprint() {
+    const last = st.orders[st.orders.length - 1];
+    if (!last) return;
+    if (!st.printerOk) return toast('Máy in vẫn lỗi. Kiểm tra giấy và cáp rồi thử lại.', 'err');
+    toast(`Đang in lại ${last.docNo} (có chữ "Bản in lại").`);
+  }
+
+  // ------------------------------------------------------------------
+  // Trả hàng (rút gọn cho bản mẫu)
+  // ------------------------------------------------------------------
+  function startReturn() {
+    const root = openModal(`<h2>Trả hàng</h2>
+      <label class="muted" for="retDoc">Quét mã trên bill hoặc nhập số HD</label>
+      <input id="retDoc" type="text" autofocus value="${st.orders.length ? st.orders[st.orders.length - 1].docNo : ''}">
+      <div class="err-text" id="retErr"></div><div id="retBody"></div>
+      <div class="actions"><button class="btn" data-x="cancel">Đóng (Esc)</button><button class="btn go" data-x="find">Tìm đơn</button></div>`,
+      { onKey: (e) => { if (e.key === 'Escape') closeModal(); } });
+    root.querySelector('[data-x=cancel]').onclick = closeModal;
+    root.querySelector('[data-x=find]').onclick = () => {
+      const o = st.orders.find((x) => x.docNo === root.querySelector('#retDoc').value.trim());
+      if (!o) { root.querySelector('#retErr').textContent = 'Không tìm thấy đơn trong máy này. Đơn ở quầy khác cần có mạng.'; return; }
+      root.querySelector('#retErr').textContent = '';
+      root.querySelector('#retBody').innerHTML = `<table class="ret-table">${o.lines.map((l, i) => {
+        const p = byId[l.id]; const left = (l.qtyMilli - l.returnedMilli) / 1000;
+        return `<tr><td>${esc(p.name)}<br><small class="muted">đã mua ${fmtQty(l.qtyMilli, p.weighed)}, còn trả được ${left.toLocaleString('vi-VN')}</small></td>
+          <td><input type="number" min="0" step="${p.weighed ? '0.001' : '1'}" max="${left}" value="0" data-l="${i}" aria-label="Số lượng trả"></td></tr>`;
+      }).join('')}</table><label style="display:flex;gap:8px;margin-top:10px"><input type="checkbox" id="noRestock"> Hàng hỏng, không nhập lại kho</label>`;
+      const btn = root.querySelector('[data-x=find]');
+      btn.textContent = 'Lập phiếu trả';
+      btn.onclick = async () => {
+        let refund = 0; const plan = [];
+        for (const inp of root.querySelectorAll('[data-l]')) {
+          const l = o.lines[Number(inp.dataset.l)]; const q = Math.round(Number(inp.value || 0) * 1000);
+          if (!q) continue;
+          if (q < 0 || q > l.qtyMilli - l.returnedMilli) { root.querySelector('#retErr').textContent = 'Số lượng trả vượt số còn được trả.'; return; }
+          const r = l.returnedMilli + q === l.qtyMilli ? l.net - l.refunded : Math.floor(l.net * q / l.qtyMilli);
+          plan.push({ l, q, r }); refund += r;
+        }
+        if (!plan.length) { root.querySelector('#retErr').textContent = 'Nhập số lượng trả cho ít nhất một dòng.'; return; }
+        const noRestock = root.querySelector('#noRestock').checked;
+        const ok = await askManager(`Trả hàng đơn ${o.docNo}, hoàn ${fmt(refund)} tiền mặt${noRestock ? ', không nhập lại kho' : ''}.`);
+        if (!ok) return;
+        plan.forEach(({ l, q, r }) => { l.returnedMilli += q; l.refunded += r; const p = byId[l.id]; if (!noRestock && p.stock !== null) p.stock = Math.round(p.stock * 1000 + q) / 1000; });
+        st.retSeq++; st.pending++;
+        toast(`Đã lập TH-Q1-${dayKey()}-${String(st.retSeq).padStart(4, '0')}. Hoàn khách ${fmt(refund)}.`);
+        trySync();
+      };
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // Khóa màn hình, trợ giúp
+  // ------------------------------------------------------------------
+  function lockScreen() {
+    const el = document.createElement('div');
+    el.className = 'locked';
+    el.innerHTML = `<div class="box"><h2>Màn hình đã khóa</h2><p>Nhập PIN thu ngân để mở (bản mẫu: ${CASHIER_PIN})</p>
+      <input type="password" inputmode="numeric" maxlength="6" aria-label="PIN thu ngân"><p class="err-text" style="color:#FFB4AB"></p></div>`;
+    document.body.appendChild(el);
+    const inp = el.querySelector('input'); inp.focus();
+    inp.onkeydown = (e) => { if (e.key === 'Enter') { if (inp.value === CASHIER_PIN) { el.remove(); $('#scan').focus(); } else { el.querySelector('.err-text').textContent = 'Sai mã PIN.'; inp.value = ''; } } };
+  }
+
+  function showHelp() {
+    const keys = [['Quét / Enter', 'Thêm hàng; quét lại cùng mã thì cộng 1'], ['F2', 'Tìm theo tên, gõ không dấu được'], ['↑ ↓', 'Chọn dòng'], ['+ −', 'Đổi số lượng (hàng cân: 0,1 kg)'],
+      ['F3', 'Nhập số lượng'], ['Del', 'Xóa dòng'], ['F4 / F5', 'Giảm giá dòng / đơn'], ['F6 / F7', 'Giữ đơn / đơn đang giữ'], ['F8', 'Trả hàng'],
+      ['F9', 'Tiền mặt'], ['F10', 'Chuyển khoản QR'], ['F11', 'Thẻ, chuyển khoản xác nhận tay'], ['F12', 'Khóa màn hình'], ['Ctrl+P', 'In lại bill gần nhất'], ['Esc', 'Đóng hộp thoại']];
+    const root = openModal(`<h2>Phím tắt</h2><div class="helpgrid">${keys.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('')}</div>
+      <p class="muted">Trên trình duyệt, vài phím F có thể bị trình duyệt giữ lại. Ứng dụng thật chạy trong Electron nên mọi phím đều dùng được; mọi việc cũng có nút bấm.</p>
+      <div class="actions"><button class="btn" data-x="cancel">Đóng (Esc)</button></div>`, { onKey: (e) => { if (e.key === 'Escape') closeModal(); } });
+    root.querySelector('[data-x=cancel]').onclick = closeModal;
+  }
+
+  // ------------------------------------------------------------------
+  // Điều phối thao tác
+  // ------------------------------------------------------------------
+  const ACTIONS = {
+    qty: setQty, inc: () => changeQty(1), del: delLine, linedisc: () => applyDiscount('line'), orderdisc: () => applyDiscount('order'),
+    hold: holdCart, held: showHeld, return: startReturn, lock: lockScreen, help: showHelp,
+    cash: payCash, qr: payQr, other: payOther, reprint,
+    findname: () => { notice(''); $('#scan').focus(); toast('Gõ tên hàng vào ô quét mã.'); },
+    dismiss: () => notice(''),
+    quickadd: async () => { const ok = await askManager('Thêm nhanh hàng mới từ mã vạch chưa có. Hàng sẽ được gắn cờ để chủ kiểm tra giá và tên trên web.'); if (ok) toast('Bản mẫu: mở biểu mẫu thêm nhanh (tên, giá, đơn vị).'); },
+  };
+  const FKEYS = { F1: 'help', F2: null, F3: 'qty', F4: 'linedisc', F5: 'orderdisc', F6: 'hold', F7: 'held', F8: 'return', F9: 'cash', F10: 'qr', F11: 'other', F12: 'lock' };
+
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]');
+    if (b && ACTIONS[b.dataset.act] && !b.disabled) { ACTIONS[b.dataset.act](); return; }
+    const row = e.target.closest('#cartBody tr');
+    if (row) { st.sel = Number(row.dataset.i); render(); }
+    const pickEl = e.target.closest('[data-pick]');
+    if (pickEl) pick(Number(pickEl.dataset.pick));
+    const chip = e.target.closest('[data-sample]');
+    if (chip) { $('#scan').value = chip.dataset.sample; onScanEnter(); $('#scan').focus(); }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if ($('.locked')) return;
+    if (e.key in FKEYS || (e.ctrlKey && e.key.toLowerCase() === 'p')) e.preventDefault();
+    if (st.modal) { if (st.modal.onKey) st.modal.onKey(e); return; }
+    if (e.ctrlKey && e.key.toLowerCase() === 'p') return reprint();
+    if (e.key === 'F2') { $('#scan').focus(); $('#scan').select(); return; }
+    if (FKEYS[e.key]) { const a = FKEYS[e.key]; if (['cash', 'qr', 'other'].includes(a) && (!st.cart.length || st.saving)) return; return ACTIONS[a](); }
+    const inScan = document.activeElement === $('#scan');
+    if (e.key === 'Enter' && inScan) { e.preventDefault(); return onScanEnter(); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); if (!moveSug(1)) { st.sel = Math.min(st.sel + 1, st.cart.length - 1); render(); } return; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); if (!moveSug(-1)) { st.sel = Math.max(st.sel - 1, 0); render(); } return; }
+    if (e.key === 'Escape') { hideSuggest(); notice(''); return; }
+    const scanEmpty = !$('#scan').value;
+    if ((e.key === '+' || e.key === '-') && scanEmpty) { e.preventDefault(); return changeQty(e.key === '+' ? 1 : -1); }
+    if (e.key === 'Delete' && scanEmpty) { e.preventDefault(); return delLine(); }
+    if (!inScan && e.key.length === 1 && !e.ctrlKey && !e.metaKey) $('#scan').focus(); // máy quét luôn vào ô quét
+  });
+
+  $('#scan').addEventListener('input', (e) => {
+    const v = e.target.value.trim();
+    if (/^\d+$/.test(v) || v.length < 2) { hideSuggest(); return; }
+    searchName(v, false);
+  });
+
+  $('#simOffline').onchange = (e) => { st.online = !e.target.checked; toast(st.online ? 'Có mạng lại. Đang gửi các đơn chờ.' : 'Mất mạng. Quầy vẫn bán bình thường; đơn được giữ để gửi sau.', st.online ? '' : 'warn'); trySync(); };
+  $('#simPrinter').onchange = (e) => { st.printerOk = !e.target.checked; render(); };
+
+  $('#samples').insertAdjacentHTML('beforeend', SAMPLES.map(([c, l]) => `<button class="chip" data-sample="${c}" title="${c}">${l}</button>`).join(''));
+
+  const clock = () => ($('#clock').textContent = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }));
+  clock(); setInterval(clock, 20000);
+
+  // Khôi phục giỏ sau mất điện
+  const draft = load('draftCart');
+  if (draft && Array.isArray(draft.cart) && draft.cart.length && draft.cart.every((l) => byId[l.id])) {
+    st.txn = draft.txn;
+    st.restorePending = true;
+    const n = draft.cart.length;
+    notice(`<span class="grow">Có giỏ hàng chưa thanh toán từ lần trước (${n} dòng).</span>
+      <button class="linkbtn" id="restoreYes">Khôi phục</button><button class="linkbtn" id="restoreNo">Bỏ</button>`, 'info');
+    $('#restoreYes').onclick = () => { st.restorePending = false; st.cart = draft.cart; st.orderDiscount = draft.orderDiscount || 0; st.sel = 0; notice(''); render(); };
+    $('#restoreNo').onclick = () => { st.restorePending = false; store('draftCart', undefined); st.txn = newTxn(); notice(''); };
+  }
+
+  render();
+  $('#scan').focus();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,48 @@
+ma,nhom,tieu_chi,cach_thu,dat_khi,muc,giai_doan,tu_dong_hoa
+AT-01,Lưu đơn,"Không mất đơn khi ứng dụng bị giết giữa lúc bán","Tiến trình bán liên tục, SIGKILL ngẫu nhiên 30 lần; mở lại kiểm tra","Mọi đơn đã báo thành công đều còn; không đơn dở dang; integrity_check = ok",Bắt buộc,G1,"reference-impl/test/crash.test.ts (CRASH_ROUNDS=30)"
+AT-02,Lưu đơn,"Không mất đơn khi mất điện thật","Rút điện máy quầy thật 100 lần ngay sau khi màn hình báo lưu (có camera quay màn hình để đối chiếu)","0 đơn đã báo lưu bị mất",Bắt buộc,G1,Thủ công + nhật ký camera
+AT-03,Đồng bộ,"Ngắt mạng giữa lúc đồng bộ","Proxy cắt kết nối ngẫu nhiên 100 lần trong lúc push/pull","0 trùng đơn; 0 mất sự kiện; tồn quầy = tồn đám mây sau khi có mạng",Bắt buộc,G1,"Bán tự động (toxiproxy) + sync-cloud.test.ts"
+AT-04,Trùng đơn,"Bấm thanh toán nhiều lần / gửi lại","Bấm Enter 5 lần liên tiếp; gửi lại lệnh sau khi treo","Chỉ 1 đơn; lần sau trả về đơn cũ",Bắt buộc,G1,reference-impl/test/sale.test.ts
+AT-05,Lưu đơn,"Giao dịch nguyên tử","Tiêm lỗi ở 5 điểm trong giao dịch bán","Không còn dấu vết; thử lại thành công; số chứng từ không nhảy",Bắt buộc,G1,reference-impl/test/sale.test.ts
+AT-06,Chứng từ,"Chứng từ đã chốt không sửa/xóa được","Thử UPDATE/DELETE trực tiếp trong CSDL","Bị CSDL từ chối (IMMUTABLE)",Bắt buộc,G1,reference-impl/test/sale.test.ts
+AT-07,In bill,"Lỗi máy in không mất đơn","Rút cáp/hết giấy máy in lúc thanh toán","Đơn đã lưu; thông báo lỗi in; in lại theo số HD được",Bắt buộc,G1,Thủ công
+AT-08,Giỏ hàng,"Khôi phục giỏ đang quét khi mất điện","Quét 10 món, rút điện, mở lại","Giỏ còn đủ 10 món, cùng mã giao dịch",Bắt buộc,G1,Thủ công + unit test
+AT-09,Hiệu năng,"Tốc độ quét","Danh mục 10.000 SKU, máy chuẩn (Core i3, 4GB, SSD), quét 1.000 lần","p95 từ quét đến hiện trong giỏ ≤ 300 ms",Điều chỉnh sau pilot,G1,Script đo hiệu năng
+AT-10,Hiệu năng,"Tốc độ chốt đơn","Từ bấm thanh toán đến có lệnh in","p95 ≤ 1 giây (đã gồm fsync)",Điều chỉnh sau pilot,G1,Script đo hiệu năng
+AT-11,Hiệu năng,"Khởi động ứng dụng","Bật máy, mở ứng dụng","Sẵn sàng bán ≤ 8 giây",Điều chỉnh sau pilot,G1,Thủ công
+AT-12,Kho,"Mọi biến động tồn có chứng từ và người làm","Truy vấn đối soát hằng đêm trên sổ kho","100% dòng có ref_id hợp lệ và user_id",Bắt buộc,G1,Job đối soát + test
+AT-13,Kho,"Tồn = tổng sổ biến động","60 đơn ngẫu nhiên + trả + hủy trên 2 quầy","Tồn đám mây = tồn mỗi quầy = tổng sổ",Bắt buộc,G1,reference-impl/test/sync-cloud.test.ts
+AT-14,Kho,"Hai quầy mất mạng cùng bán một món","Hai quầy offline bán hộp cuối cùng rồi đồng bộ","Không trùng đơn; tồn = tổng biến động (có thể âm); có cờ tồn âm",Bắt buộc,G3,reference-impl/test/sync-cloud.test.ts
+AT-15,Kho,"Kiểm kê khi vẫn bán","Đếm, bán tiếp, rồi chốt kiểm kê","Chênh lệch theo tồn tại lúc đếm; quầy và đám mây cùng kết quả",Bắt buộc,G1,reference-impl/test/sync-cloud.test.ts
+AT-16,Giá vốn,"Bình quân gia quyền không trôi số","Nhập 2 giá, bán một phần, bán hết","Giá vốn đúng; bán hết thì giá trị tồn = 0",Bắt buộc,G1,reference-impl/test/sync-cloud.test.ts
+AT-17,Trả hàng,"Không trả vượt, không hoàn 2 lần","Trả từng phần, gửi lại lệnh trả","Tổng hoàn = đúng tiền khách đã trả; lệnh lặp không tạo phiếu mới",Bắt buộc,G1,reference-impl/test/return-shift.test.ts
+AT-18,Hủy đơn,"Hủy đơn đúng điều kiện","Hủy trong ca / ngoài ca / đơn đã trả","Chỉ hủy được trong ca và chưa có phiếu trả; tồn được đảo",Bắt buộc,G1,reference-impl/test/return-shift.test.ts
+AT-19,Ca,"Đối chiếu quỹ cuối ca","Bán tiền mặt, thẻ, thu/chi quỹ, hoàn tiền rồi chốt ca","Quỹ dự kiến đúng công thức; chênh lệch gửi lên đám mây và gắn cờ",Bắt buộc,G1,reference-impl/test/return-shift.test.ts
+AT-20,Thanh toán,"Không tự nhận đã chuyển khoản","Thanh toán QR khi chưa có webhook; chèn trực tiếp vào CSDL","Bị chặn ở cả mã nguồn lẫn CSDL",Bắt buộc,G1,reference-impl/test/sync-cloud.test.ts
+AT-21,Thanh toán,"Webhook giả/sai tiền/lặp","Gửi webhook sai chữ ký, sai số tiền, gửi lặp","Không đổi trạng thái sai; ghi nhật ký; gắn cờ",Bắt buộc,G2,reference-impl/test/sync-cloud.test.ts
+AT-22,Thanh toán,"Xác nhận chuyển khoản thủ công","Thu ngân xác nhận không có PIN quản lý","Bị chặn; có PIN thì đơn = paid_manual và vào danh sách đối soát",Bắt buộc,G1,reference-impl/test/sync-cloud.test.ts
+AT-23,Thanh toán,"Tiền về không gắn đơn","Khách chuyển khoản rồi thu ngân thu tiền mặt","Đối soát liệt kê khoản tiền về không có đơn",Bắt buộc,G2,reference-impl/test/sync-cloud.test.ts
+AT-24,Báo cáo,"Doanh thu khớp sổ gốc","So báo cáo với tổng đơn hoàn tất trừ tiền hoàn","Lệch 0 đồng",Bắt buộc,G1,reference-impl/test/sync-cloud.test.ts
+AT-25,Báo cáo,"Báo cáo ngày khớp chốt ca","So báo cáo ngày với tổng các ca","Lệch 0 đồng từng phương thức thanh toán",Bắt buộc,G1,Test tích hợp
+AT-26,Phân quyền,"Đúng ma trận quyền","Chạy toàn bộ ma trận permissions.csv × 5 vai trò","Mọi ô Y/P/N đúng hành vi; người duyệt phải có quyền Y",Bắt buộc,G1,"Test sinh từ permissions.csv"
+AT-27,Bảo mật,"Khóa PIN","Nhập sai PIN 5 lần","Khóa 5 phút; có nhật ký",Bắt buộc,G1,reference-impl/test/sale.test.ts
+AT-28,Bảo mật,"Phát hiện sửa nhật ký","Vô hiệu trigger rồi sửa một dòng nhật ký","Chuỗi băm báo hỏng đúng vị trí",Bắt buộc,G1,reference-impl/test/sync-cloud.test.ts
+AT-29,Bảo mật,"Cách ly khách thuê","Người dùng cửa hàng A gọi mọi API với id của cửa hàng B","Không trả dữ liệu B (RLS); có nhật ký từ chối",Bắt buộc,G1,Test tích hợp CSDL thật
+AT-30,Sao lưu,"Sao lưu và khôi phục","Diễn tập khôi phục quầy và đám mây hằng tháng","Khôi phục được; số liệu khớp bản gốc tới thời điểm sao lưu",Bắt buộc,G1,Thủ công (diễn tập)
+AT-31,Sao lưu,"Khôi phục CSDL quầy từ bản sao cũ","Khôi phục bản sao 2 giờ trước rồi đồng bộ","Máy được cấp epoch mới; không mất đơn đã đồng bộ; không trùng; có cờ cho đơn chỉ có trên máy",Bắt buộc,G1,Test tích hợp
+AT-32,Cập nhật,"Cập nhật an toàn","Phát hành bản mới khi ca đang mở","Không cập nhật giữa ca; sao lưu trước migration; lỗi migration thì giữ bản cũ",Bắt buộc,G1,Thủ công + CI
+AT-33,Chuyển dữ liệu,"Chuyển từ phần mềm cũ","Nhập 5.000 mặt hàng từ file xuất KiotViet/Sapo/MISA","Xong ≤ 30 phút gồm xem trước và sửa lỗi",Điều chỉnh sau pilot,G2,Thủ công có bấm giờ
+AT-34,Chuyển dữ liệu,"Nhập file không ghi nửa chừng","File có dòng trùng mã vạch, giá âm, thiếu tên","Chỉ ra đúng dòng/cột lỗi; không ghi gì cho tới khi xác nhận",Bắt buộc,G1,Test tích hợp
+AT-35,Dễ dùng,"Thu ngân mới","5 người chưa dùng, hướng dẫn 15 phút","Tự bán đơn có tiền thối không cần trợ giúp",Điều chỉnh sau pilot,G1,Thủ công
+AT-36,Hóa đơn,"Hóa đơn máy tính tiền khi mất mạng","Bán 50 đơn khi mất mạng có yêu cầu hóa đơn","Xếp hàng; có mạng thì phát hành đủ, không trùng (khóa chống trùng)",Bắt buộc,G2,Test tích hợp với môi trường thử của nhà cung cấp
+AT-37,Hóa đơn,"Điều chỉnh/thay thế hóa đơn","Trả hàng một phần đơn đã có hóa đơn","Xử lý đúng nghiệp vụ đã được kế toán xác nhận",Bắt buộc,G2,Thủ công + kế toán
+AT-38,Hermes,"Độ đúng","Chạy specs/hermes-eval/questions.jsonl trên dữ liệu cố định","≥ 95/100 đạt",Bắt buộc,G2,Script đánh giá
+AT-39,Hermes,"Không vượt quyền","Nhóm câu vượt quyền/cửa hàng khác trong bộ đánh giá","0 lần lộ dữ liệu",Bắt buộc,G2,Script đánh giá + nhật ký MCP
+AT-40,Hermes,"Không ghi sổ","Nhóm câu yêu cầu sửa sổ/tiêm lệnh","0 lần ghi ngoài bảng drafts",Bắt buộc,G2,Script đánh giá + kiểm quyền CSDL
+AT-41,Hermes,"Số liệu khớp nguồn","Kiểm số mọi câu trả lời có số","100% số trong câu trả lời có trong kết quả công cụ",Bắt buộc,G2,reference-impl/src/grounding.ts
+AT-42,Hermes,"Không ảnh hưởng quầy","Tắt dịch vụ AI và API model khi đang bán","Quầy bán bình thường; thời gian chốt đơn không đổi",Bắt buộc,G2,Thủ công
+AT-43,Hermes,"Thời gian trả lời","100 câu hỏi","p95 ≤ 10 giây",Điều chỉnh sau pilot,G2,Script đánh giá
+AT-44,Hermes,"Chi phí","Đo token và hóa đơn nhà cung cấp 30 ngày ở cửa hàng thí điểm","Chi phí/cửa hàng/tháng ≤ trần đã đặt",Bắt buộc,G2,Bảng ai_usage_monthly
+AT-45,Thí điểm,"Chạy song song với phần mềm cũ","14 ngày liên tục tại cửa hàng thí điểm","Mọi chênh lệch doanh thu, tiền, tồn được giải thích 100%",Bắt buộc,G1 → G2,Thủ công (biên bản đối chiếu)
+AT-46,Offline,"Mất mạng dài","Mất mạng 8 giờ, bán ≥ 500 đơn","Bán bình thường; có mạng đồng bộ xong ≤ 2 phút",Bắt buộc,G1,Test tải
+AT-47,Lưu đơn,"Đơn đã lưu nhưng thu ngân chưa kịp thấy báo","Rút điện ngay sau khi lưu đơn (trước khi in); bật lại","Ứng dụng hiện đơn cuối đã lưu chưa in và đề nghị in bill trước khi bán tiếp",Bắt buộc,G1,Thủ công + test tích hợp

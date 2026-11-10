@@ -1,0 +1,5 @@
+agent_logs/
+.serena/
+_sandbox/
+*.log
+.orchestrator/RUNS.jsonl

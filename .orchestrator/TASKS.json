@@ -1,0 +1,12 @@
+{
+  "meta": {
+    "project": "ban-le-hermes",
+    "updated": "2026-11-11",
+    "milestone": "M0",
+    "worktrees_root": "F:/ban-le-hermes-worktrees",
+    "prompts_root": "F:/ban-le-hermes-worktrees/_prompts",
+    "status_legend": ["queued", "dispatched", "in_progress", "verifying", "done", "blocked", "failed"]
+  },
+  "tasks": [],
+  "backlog": []
+}

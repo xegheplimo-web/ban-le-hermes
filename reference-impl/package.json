@@ -1,0 +1,14 @@
+{
+  "name": "ban-le-hermes-reference-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bản mẫu tham chiếu phần lõi bán hàng offline-first: bán nguyên tử, chống trùng, trả hàng, ca, sổ kho, giá vốn, đồng bộ, xác minh payOS, kiểm số Hermes.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\"",
+    "test:crash": "CRASH_ROUNDS=30 node --disable-warning=ExperimentalWarning --test test/crash.test.ts"
+  }
+}

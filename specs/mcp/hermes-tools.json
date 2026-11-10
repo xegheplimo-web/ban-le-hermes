@@ -1,0 +1,711 @@
+{
+  "server": {
+    "name": "retail-mcp",
+    "version": "0.1.0",
+    "transport": "streamable-http",
+    "auth": "Bearer JWT ngắn hạn (5 phút) do AI gateway ký cho từng câu hỏi: tenant_id, store_id, user_id, role, scopes, conversation_id. MCP server tự kiểm quyền theo token, KHÔNG tin tham số store_id do model gửi.",
+    "db_role": "app_ai_ro — chỉ SELECT các view v_ai_*; INSERT bảng drafts với status=pending",
+    "limits": {
+      "rows_per_call": 200,
+      "timeout_ms": 5000,
+      "calls_per_question": 8
+    },
+    "envelope": {
+      "description": "Mọi công cụ trả về cùng một vỏ để model trích dẫn và để gateway kiểm số.",
+      "shape": {
+        "data": "object|array — số liệu đã tính sẵn (tổng, chênh lệch, %), model không tự tính",
+        "period": {
+          "label": "tháng 10/2026",
+          "from": "ISO",
+          "to": "ISO",
+          "timezone": "Asia/Ho_Chi_Minh"
+        },
+        "data_as_of": "ISO — thời điểm dữ liệu cũ nhất trong các quầy",
+        "stale_devices": "[{label, last_seen_at}] — quầy chưa đồng bộ quá 15 phút",
+        "sources": {
+          "views": [
+            "v_ai_sales_daily"
+          ],
+          "doc_refs": [
+            "HD-Q1-261031-0142"
+          ]
+        },
+        "truncated": "boolean",
+        "notes": [
+          "chuỗi giải thích quy tắc tính, vd 'doanh thu thuần = tổng đơn hoàn tất − tiền hoàn'"
+        ]
+      }
+    }
+  },
+  "common_params": {
+    "period": {
+      "type": "string",
+      "enum": [
+        "today",
+        "yesterday",
+        "this_week",
+        "last_week",
+        "this_month",
+        "last_month",
+        "last_7_days",
+        "last_30_days",
+        "this_quarter",
+        "this_year",
+        "custom"
+      ],
+      "description": "Kỳ thống kê. Tuần bắt đầu thứ Hai. 'custom' cần from/to (YYYY-MM-DD, tính trọn ngày theo giờ Việt Nam). Nếu người dùng không nói kỳ, KHÔNG tự đoán — hỏi lại, trừ khi câu hỏi rõ là 'hôm nay'."
+    },
+    "from": {
+      "type": "string",
+      "format": "date"
+    },
+    "to": {
+      "type": "string",
+      "format": "date"
+    }
+  },
+  "tools": [
+    {
+      "name": "get_sales_summary",
+      "stage": "G2",
+      "read_only": true,
+      "permission": "hermes.ask_operations",
+      "redact_without": {
+        "hermes.ask_profit": [
+          "cogs",
+          "gross_profit",
+          "gross_margin_pct"
+        ]
+      },
+      "description": "Doanh thu, số đơn, tiền hoàn, doanh thu thuần, cơ cấu thanh toán; giá vốn và lãi gộp nếu người hỏi có quyền. Có so sánh với kỳ trước. Dùng cho mọi câu hỏi 'bán được bao nhiêu', 'lãi bao nhiêu', 'so với tháng trước'. Kèm các chỉ số đã tính sẵn: avg_daily_net_revenue, avg_order_value, gross_margin_pct, compare.change_amount/change_pct (so cùng số ngày).",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "period"
+        ],
+        "properties": {
+          "period": {
+            "$ref": "#/common_params/period"
+          },
+          "from": {
+            "$ref": "#/common_params/from"
+          },
+          "to": {
+            "$ref": "#/common_params/to"
+          },
+          "compare": {
+            "type": "string",
+            "enum": [
+              "none",
+              "previous_period",
+              "same_period_last_year"
+            ],
+            "default": "previous_period"
+          }
+        }
+      },
+      "outputExample": {
+        "data": {
+          "orders": 1832,
+          "revenue": 128450000,
+          "refunds": 1254000,
+          "net_revenue": 127196000,
+          "cogs": 104077500,
+          "gross_profit": 23118500,
+          "gross_margin_pct": 18.18,
+          "by_payment": {
+            "cash": 82454000,
+            "transfer_verified": 44100000,
+            "transfer_manual": 1896000,
+            "card": 0
+          },
+          "compare": {
+            "label": "tháng 9/2026",
+            "net_revenue": 118040000,
+            "change_amount": 9156000,
+            "change_pct": 7.76
+          },
+          "avg_order_value": 70115,
+          "avg_daily_net_revenue": 4103097
+        },
+        "period": {
+          "label": "tháng 10/2026",
+          "from": "2026-09-30T17:00:00Z",
+          "to": "2026-10-31T17:00:00Z",
+          "timezone": "Asia/Ho_Chi_Minh"
+        },
+        "data_as_of": "2026-11-10T14:58:12Z",
+        "sources": {
+          "views": [
+            "v_ai_sales_daily"
+          ],
+          "doc_refs": []
+        },
+        "notes": [
+          "Doanh thu = tổng đơn hoàn tất (không gồm đơn hủy). Doanh thu thuần = doanh thu − tiền hoàn trả hàng.",
+          "Giá vốn: bình quân gia quyền di động."
+        ]
+      }
+    },
+    {
+      "name": "get_product_ranking",
+      "stage": "G2",
+      "read_only": true,
+      "permission": "hermes.ask_operations",
+      "redact_without": {
+        "hermes.ask_profit": [
+          "gross_profit"
+        ]
+      },
+      "description": "Xếp hạng mặt hàng theo số lượng bán, doanh thu, lãi gộp, tồn kho, giá trị tồn hoặc số ngày đủ bán. Dùng cho 'bán chạy nhất', 'bán chậm', 'tồn nhiều nhất', 'sắp hết'.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "metric"
+        ],
+        "properties": {
+          "period": {
+            "$ref": "#/common_params/period"
+          },
+          "from": {
+            "$ref": "#/common_params/from"
+          },
+          "to": {
+            "$ref": "#/common_params/to"
+          },
+          "metric": {
+            "type": "string",
+            "enum": [
+              "qty",
+              "revenue",
+              "gross_profit",
+              "stock_qty",
+              "stock_value",
+              "days_of_cover"
+            ]
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "desc",
+              "asc"
+            ],
+            "default": "desc"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10
+          },
+          "category": {
+            "type": "string"
+          },
+          "product_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "description": "Giới hạn trong các món này (vd so sánh một món qua hai kỳ)"
+          },
+          "compare": {
+            "type": "string",
+            "enum": [
+              "none",
+              "previous_period"
+            ],
+            "default": "none"
+          }
+        }
+      }
+    },
+    {
+      "name": "find_products",
+      "stage": "G2",
+      "read_only": true,
+      "permission": "hermes.ask_operations",
+      "description": "Tìm mặt hàng theo tên gần đúng, SKU hoặc mã vạch; trả về giá bán, tồn, bán TB/ngày (28 ngày), lần nhập gần nhất. Nhiều kết quả => trả danh sách để hỏi lại người dùng muốn món nào. Kèm days_of_cover và hệ số quy đổi theo mã vạch (vd thùng = 30 gói).",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 2
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 20,
+            "default": 5
+          }
+        }
+      }
+    },
+    {
+      "name": "get_stock",
+      "stage": "G2",
+      "read_only": true,
+      "permission": "hermes.ask_operations",
+      "redact_without": {
+        "product.view_cost": [
+          "avg_unit_cost",
+          "inventory_value"
+        ]
+      },
+      "description": "Tồn hiện tại theo mặt hàng hoặc theo bộ lọc (âm, thấp, bằng 0). Luôn kèm data_as_of và các quầy chưa đồng bộ. data.totals gồm số mặt hàng, tổng giá trị tồn (chỉ tính món tồn dương), số món âm.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "product_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50
+          },
+          "only": {
+            "type": "string",
+            "enum": [
+              "negative",
+              "low",
+              "zero"
+            ]
+          },
+          "low_days_of_cover": {
+            "type": "number",
+            "default": 3
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 200,
+            "default": 50
+          }
+        }
+      }
+    },
+    {
+      "name": "get_stock_ledger",
+      "stage": "G2",
+      "read_only": true,
+      "permission": "report.inventory",
+      "description": "Thẻ kho một mặt hàng: từng biến động (bán, trả, nhập, điều chỉnh, kiểm kê) với số chứng từ, người làm, quầy, tồn sau biến động. Dùng để TRUY VẾT vì sao tồn lệch.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "product_id"
+        ],
+        "properties": {
+          "product_id": {
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/common_params/period"
+          },
+          "from": {
+            "$ref": "#/common_params/from"
+          },
+          "to": {
+            "$ref": "#/common_params/to"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 200,
+            "default": 100
+          }
+        }
+      }
+    },
+    {
+      "name": "get_purchases_summary",
+      "stage": "G2",
+      "read_only": true,
+      "permission": "report.inventory",
+      "description": "Tổng tiền nhập hàng trong kỳ, theo nhà cung cấp và theo mặt hàng, kèm danh sách phiếu nhập.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "period"
+        ],
+        "properties": {
+          "period": {
+            "$ref": "#/common_params/period"
+          },
+          "from": {
+            "$ref": "#/common_params/from"
+          },
+          "to": {
+            "$ref": "#/common_params/to"
+          },
+          "supplier_query": {
+            "type": "string"
+          },
+          "group_by": {
+            "type": "string",
+            "enum": [
+              "supplier",
+              "product",
+              "none"
+            ],
+            "default": "supplier"
+          }
+        }
+      }
+    },
+    {
+      "name": "get_shift_reports",
+      "stage": "G2",
+      "read_only": true,
+      "permission": "hermes.ask_operations",
+      "description": "Các ca trong kỳ: thu ngân, tiền đầu ca, tiền mặt bán, thu/chi quỹ, hoàn tiền, quỹ dự kiến, tiền đếm, chênh lệch. Dùng cho 'ca nào thiếu tiền', 'chênh lệch quỹ'.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "period"
+        ],
+        "properties": {
+          "period": {
+            "$ref": "#/common_params/period"
+          },
+          "from": {
+            "$ref": "#/common_params/from"
+          },
+          "to": {
+            "$ref": "#/common_params/to"
+          },
+          "only_discrepancies": {
+            "type": "boolean",
+            "default": false
+          },
+          "cashier_query": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "get_returns_and_voids",
+      "stage": "G2",
+      "read_only": true,
+      "permission": "hermes.ask_operations",
+      "description": "Đơn hủy và phiếu trả trong kỳ: ai làm, ai duyệt, lý do, số tiền; nhóm theo thu ngân để phát hiện bất thường.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "period"
+        ],
+        "properties": {
+          "period": {
+            "$ref": "#/common_params/period"
+          },
+          "from": {
+            "$ref": "#/common_params/from"
+          },
+          "to": {
+            "$ref": "#/common_params/to"
+          },
+          "group_by": {
+            "type": "string",
+            "enum": [
+              "cashier",
+              "product",
+              "reason",
+              "none"
+            ],
+            "default": "cashier"
+          }
+        }
+      }
+    },
+    {
+      "name": "get_payment_breakdown",
+      "stage": "G2",
+      "read_only": true,
+      "permission": "hermes.ask_operations",
+      "description": "Tiền mặt, chuyển khoản đã xác minh (payOS), chuyển khoản xác nhận thủ công CHƯA đối soát, thẻ; tiền về không gắn đơn. Có share_pct từng phương thức và so sánh kỳ trước nếu compare=previous_period.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "period"
+        ],
+        "properties": {
+          "period": {
+            "$ref": "#/common_params/period"
+          },
+          "from": {
+            "$ref": "#/common_params/from"
+          },
+          "to": {
+            "$ref": "#/common_params/to"
+          },
+          "compare": {
+            "type": "string",
+            "enum": [
+              "none",
+              "previous_period"
+            ],
+            "default": "none"
+          }
+        }
+      }
+    },
+    {
+      "name": "get_anomalies",
+      "stage": "G2",
+      "read_only": true,
+      "permission": "hermes.ask_operations",
+      "description": "Các bất thường hệ thống đã gắn cờ (tồn âm, chênh quỹ, sửa giá, trả vượt, chuyển khoản chưa xác minh, tiền về không gắn đơn...).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "acknowledged",
+              "resolved"
+            ],
+            "default": "open"
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "period": {
+            "$ref": "#/common_params/period"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 100,
+            "default": 30
+          }
+        }
+      }
+    },
+    {
+      "name": "get_document",
+      "stage": "G2",
+      "read_only": true,
+      "permission": "hermes.ask_operations",
+      "description": "Chi tiết một chứng từ theo số (HD-, TH-, PN-, KK-, DC-): dòng hàng, tiền, thanh toán, người làm, người duyệt, hóa đơn điện tử.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "doc_no"
+        ],
+        "properties": {
+          "doc_no": {
+            "type": "string",
+            "pattern": "^(HD|TH|PN|KK|DC)-[A-Z0-9]+-\\d{6}-\\d{4}$"
+          }
+        }
+      }
+    },
+    {
+      "name": "get_data_freshness",
+      "stage": "G2",
+      "read_only": true,
+      "permission": "hermes.ask_operations",
+      "description": "Lần đồng bộ cuối của từng quầy. Gọi khi người dùng hỏi số liệu 'bây giờ' hoặc khi kết quả có stale_devices.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "export_report",
+      "stage": "G2",
+      "read_only": true,
+      "permission": "hermes.export",
+      "description": "Tạo file Excel/CSV từ một báo cáo chuẩn; máy chủ tạo file, trả link tải 24 giờ. Model không tự soạn nội dung file.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "report",
+          "format"
+        ],
+        "properties": {
+          "report": {
+            "type": "string",
+            "enum": [
+              "sales_summary",
+              "products",
+              "inventory_movement",
+              "stock_current",
+              "shifts",
+              "orders",
+              "returns",
+              "anomalies",
+              "purchases"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "description": "Cùng tham số với công cụ đọc tương ứng"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "xlsx",
+              "csv"
+            ],
+            "default": "xlsx"
+          }
+        }
+      }
+    },
+    {
+      "name": "get_stocktake_variance",
+      "stage": "G3",
+      "read_only": true,
+      "permission": "report.inventory",
+      "description": "Kết quả kiểm kê: món lệch, số lượng và giá trị lệch, các chứng từ phát sinh giữa lần kiểm trước và lần này của món lệch (để chỉ ra nguyên nhân khả dĩ).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stocktake_doc_no": {
+            "type": "string"
+          },
+          "latest": {
+            "type": "boolean",
+            "default": true
+          },
+          "min_abs_value": {
+            "type": "integer",
+            "default": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "draft_purchase_receipt",
+      "stage": "G3",
+      "read_only": false,
+      "writes": "drafts (status=pending) — KHÔNG ghi sổ",
+      "permission": "hermes.draft",
+      "description": "Soạn PHIẾU NHẬP NHÁP chờ chủ duyệt. Trả về draft_id và link duyệt. Phải nêu lý do và nguồn số liệu (rationale). Không bao giờ nói với người dùng là 'đã nhập kho'.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "lines",
+          "rationale"
+        ],
+        "properties": {
+          "supplier_id": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "required": [
+                "product_id",
+                "qty_milli"
+              ],
+              "properties": {
+                "product_id": {
+                  "type": "string"
+                },
+                "qty_milli": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "unit_cost": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "rationale": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      }
+    },
+    {
+      "name": "draft_stock_adjustment",
+      "stage": "G3",
+      "read_only": false,
+      "writes": "drafts (status=pending) — KHÔNG ghi sổ",
+      "permission": "hermes.draft",
+      "description": "Soạn PHIẾU ĐIỀU CHỈNH TỒN NHÁP (vd sau kiểm kê) chờ chủ duyệt; mỗi dòng phải có lý do.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "lines",
+          "rationale"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "required": [
+                "product_id",
+                "delta_milli",
+                "reason"
+              ],
+              "properties": {
+                "product_id": {
+                  "type": "string"
+                },
+                "delta_milli": {
+                  "type": "integer"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "rationale": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      }
+    },
+    {
+      "name": "get_reorder_suggestions",
+      "stage": "G4",
+      "read_only": true,
+      "permission": "report.inventory",
+      "description": "Gợi ý số lượng nhập theo tốc độ bán 28 ngày, tồn hiện tại, thời gian giao hàng của nhà cung cấp và tồn an toàn. Số do máy chủ tính theo công thức công khai trong notes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "days_ahead": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "default": 7
+          },
+          "supplier_id": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 100,
+            "default": 30
+          }
+        }
+      }
+    }
+  ],
+  "never_exposed": [
+    "Bất kỳ công cụ nào ghi thẳng vào orders, payments, stock_ledger, users, products, settings",
+    "Duyệt phiếu nháp (draft.approve) — chỉ làm trên giao diện với bước xác thực lại",
+    "SQL tự do, đọc bảng gốc ngoài các view v_ai_*",
+    "Dữ liệu cá nhân của khách mua (tên, SĐT) — chỉ trả mã khách đã che"
+  ]
+}
