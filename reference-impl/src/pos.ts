@@ -9,7 +9,7 @@
  */
 import type { Db, Row } from './db.ts';
 import { openPosDb, tx, one, all, run } from './db.ts';
-import { AppError, uuidv7, sha256, canonicalJson, vnDayKey, verifyPinHash } from './util.ts';
+import { AppError, uuidv7, sha256, canonicalJson, vnDayKey, verifyPinHash, isValidGtin } from './util.ts';
 import { lineGross, allocateProportional, refundForReturn } from './money.ts';
 import { grantOf, type Role } from './permissions.ts';
 import { appendAudit } from './audit.ts';
@@ -200,6 +200,52 @@ export class PosStore {
   /** Tồn hiển thị = số dư đám mây lần kéo gần nhất + biến động cục bộ đám mây chưa áp dụng. */
   stockOf(productId: string): number {
     return (one(this.db, 'SELECT qty_milli FROM v_stock_display WHERE product_id = ?', productId)?.qty_milli as number) ?? 0;
+  }
+
+  /**
+   * THÊM NHANH hàng khi quét gặp mã chưa có — ngoại lệ duy nhất được ghi danh mục lúc mất mạng
+   * (docs/04 mục 1). Quyền product.quick_add: thu ngân cần quản lý duyệt tại chỗ.
+   * Hàng tạo với origin='quick_add' và sự kiện product.quick_added đi trong CÙNG giao dịch;
+   * đám mây tạo hàng needs_review, gắn mã nếu mã chưa có chủ, không thì gắn cờ barcode_conflict.
+   */
+  quickAddProduct(args: {
+    userId: string;
+    approver?: Approval;
+    barcode: string;
+    name: string;
+    sellPrice: number;
+    unit?: string;
+    isWeighed?: boolean;
+    trackStock?: boolean;
+  }): { productId: string } {
+    const { approvedBy } = this.authorize(args.userId, 'product.quick_add', args.approver);
+    const code = args.barcode?.trim() ?? '';
+    if (!isValidGtin(code)) throw new AppError('INVALID_BARCODE', code);
+    const name = args.name?.trim() ?? '';
+    if (!name) throw new AppError('INVALID_NAME', 'thiếu tên hàng');
+    if (!Number.isInteger(args.sellPrice) || args.sellPrice < 0) throw new AppError('INVALID_PRICE', 'giá bán');
+    if (one(this.db, 'SELECT 1 AS x FROM barcodes WHERE code = ?', code)) throw new AppError('BARCODE_TAKEN', code);
+    return tx(this.db, () => {
+      const at = this.now();
+      const id = uuidv7();
+      const product = {
+        id, sku: null, name, unit: args.unit?.trim() || 'cái', sell_price: args.sellPrice,
+        is_weighed: args.isWeighed ? 1 : 0, track_stock: args.trackStock === false ? 0 : 1,
+        active: 1, origin: 'quick_add', version: 1, updated_at: at,
+      };
+      const barcode = { code, product_id: id, qty_milli: 1000 };
+      this.emit('product.quick_added', id, { product, barcode, added_by: args.userId, approved_by: approvedBy }, at);
+      run(this.db,
+        `INSERT INTO products (id, sku, name, unit, sell_price, cost_hint, is_weighed, track_stock, active, origin, version, updated_at)
+         VALUES (?, NULL, ?, ?, ?, NULL, ?, ?, 1, 'quick_add', 1, ?)`,
+        id, product.name, product.unit, product.sell_price, product.is_weighed, product.track_stock, at);
+      run(this.db, 'INSERT INTO barcodes (code, product_id, qty_milli) VALUES (?, ?, ?)', code, id, 1000);
+      appendAudit(this.db, at, {
+        userId: args.userId, action: 'product.quick_add', entity: 'product', entityId: id,
+        details: { barcode: code, name, sell_price: args.sellPrice, approved_by: approvedBy },
+      });
+      return { productId: id };
+    });
   }
 
   // ------------------------------------------------------------------

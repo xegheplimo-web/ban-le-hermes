@@ -119,6 +119,9 @@ Trả hàng **không có đơn gốc**: không hỗ trợ ở G1–G2 (là kẽ 
 | `SHIFT_OWNER_MISMATCH` | Ca đang mở thuộc thu ngân khác. | Đăng nhập đúng người hoặc chốt ca |
 | `EMPTY_CART` | Giỏ hàng trống. | — |
 | `PRODUCT_NOT_FOUND` | Không tìm thấy hàng hoặc hàng đã ngừng bán. | Gợi ý thêm nhanh (cần quản lý) |
+| `INVALID_BARCODE` | Mã vạch không đúng định dạng hoặc sai số kiểm tra. | Kiểm tra lại mã; mã tem tự in bắt đầu bằng 2 |
+| `BARCODE_TAKEN` | Mã vạch này đã gắn với một hàng khác. | Tra hàng đang dùng mã đó |
+| `INVALID_NAME` | Thiếu tên hàng khi thêm nhanh. | Nhập tên hàng |
 | `INVALID_QTY` / `INVALID_PRICE` / `INVALID_DISCOUNT` | Số lượng/giá/giảm giá không hợp lệ. | Đánh dấu ô lỗi |
 | `DISCOUNT_TOO_LARGE` | Giảm giá lớn hơn tiền hàng. | — |
 | `PERMISSION_REQUIRED` | Cần quản lý duyệt. | Mở ô nhập PIN quản lý |
@@ -140,6 +143,7 @@ Trả hàng **không có đơn gốc**: không hỗ trợ ở G1–G2 (là kẽ 
 | `STOCKTAKE_NOT_OPEN` | Phiếu kiểm kê đã chốt hoặc hủy. | — |
 | `IMMUTABLE` | (Không hiện cho người dùng) | Lỗi lập trình — có test chặn |
 | `DEVICE_MISMATCH` / `DEVICE_NOT_AUTHORIZED` | Máy này chưa được phép đồng bộ. | Liên hệ chủ cửa hàng ghép lại máy |
+| `CATALOG_REQUIRES_ONLINE` | Danh mục chỉ sửa được khi có mạng. | Thử lại khi có mạng; quét mã lạ thì dùng "Thêm nhanh" |
 
 ## 7. Quy tắc nghiệp vụ có thể cấu hình (theo cửa hàng)
 

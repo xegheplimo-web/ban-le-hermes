@@ -45,6 +45,19 @@ export function vnDayKey(iso: string): string {
   return `${yy}${mm}${dd}`;
 }
 
+/**
+ * Mã vạch chấp nhận khi thêm nhanh: GTIN-13 (đúng 13 số, số kiểm tra mod-10)
+ * hoặc mã nội bộ tự in tem bắt đầu bằng '2' (hàng cân, tem giá — không có số kiểm tra).
+ */
+export function isValidGtin(code: string): boolean {
+  if (!/^\d+$/.test(code)) return false;
+  if (code.startsWith('2')) return code.length >= 2 && code.length <= 13;
+  if (code.length !== 13) return false;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) sum += Number(code[i]) * (i % 2 === 0 ? 1 : 3);
+  return (10 - (sum % 10)) % 10 === Number(code[12]);
+}
+
 export function hashPin(pin: string): string {
   if (!/^\d{4,6}$/.test(pin)) throw new AppError('INVALID_PIN', 'PIN phải gồm 4–6 chữ số');
   const salt = randomBytes(16);
