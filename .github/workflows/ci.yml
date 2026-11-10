@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '0 19 * * *'   # 02:00 giờ Việt Nam hằng ngày
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
