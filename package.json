@@ -1,0 +1,27 @@
+{
+  "name": "ban-le-hermes",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Phần mềm bán lẻ offline-first cho minimart Việt Nam có Hermes AI — đặc tả, lõi tham chiếu TypeScript, và khung kiểm chứng.",
+  "workspaces": [
+    "reference-impl"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "npm test --workspaces --if-present",
+    "test:crash": "npm run test:crash --workspace=reference-impl",
+    "typecheck": "tsc -p tsconfig.json",
+    "spec:validate": "node --disable-warning=ExperimentalWarning scripts/validate-specs.mjs",
+    "docs:stats": "python scripts/doc-stats.py",
+    "secrets": "bash scripts/scan-secrets.sh",
+    "gates": "npm run typecheck && npm run spec:validate && npm run docs:stats && npm run secrets && npm test",
+    "preflight": "bash scripts/preflight.sh"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "^5.9.3",
+    "yaml": "^2.9.1"
+  }
+}

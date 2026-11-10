@@ -8,5 +8,151 @@
     "status_legend": ["queued", "dispatched", "in_progress", "verifying", "done", "blocked", "failed"]
   },
   "tasks": [],
-  "backlog": []
+  "backlog": [
+    {
+      "id": "E1",
+      "title": "Scaffold monorepo apps/ + packages/ per docs/02 §2; CI runs test, lint, typecheck",
+      "deps": [],
+      "stage": "G1",
+      "done_when": "CI xanh với reference-impl chuyển vào packages/domain + packages/pos-core",
+      "ref": "docs/12 §2"
+    },
+    {
+      "id": "E2",
+      "title": "pos-core on better-sqlite3 (replace node:sqlite); migration v1 = specs/db/pos-sqlite.sql",
+      "deps": ["E1"],
+      "stage": "G1",
+      "done_when": "37 test cũ xanh trên better-sqlite3; test giết tiến trình 30 lần",
+      "ref": "docs/12 §2"
+    },
+    {
+      "id": "E3",
+      "title": "db-cloud: Postgres migration, roles, RLS, partitions",
+      "deps": ["E1"],
+      "stage": "G1",
+      "done_when": "Test RLS chéo cửa hàng = 0 dòng (AT-29)",
+      "ref": "docs/12 §2"
+    },
+    {
+      "id": "E4",
+      "title": "Sync API push/pull/audit + event applier (per-store ordering lock)",
+      "deps": ["E2", "E3"],
+      "stage": "G1",
+      "done_when": "Test sync-cloud chạy lại trên Postgres thật; toxiproxy 100 lần cắt mạng (AT-03)",
+      "ref": "docs/12 §2"
+    },
+    {
+      "id": "E5",
+      "title": "Device pairing, DPAPI device tokens, revocation",
+      "deps": ["E4"],
+      "stage": "G1",
+      "done_when": "Máy bị thu hồi không đẩy được, vẫn bán",
+      "ref": "docs/12 §2"
+    },
+    {
+      "id": "E6",
+      "title": "Electron: main process owns DB, typed IPC, sync utility process",
+      "deps": ["E2", "E4"],
+      "stage": "G1",
+      "done_when": "Bán được 1 đơn đầu-cuối, đồng bộ lên đám mây",
+      "ref": "docs/12 §2"
+    },
+    {
+      "id": "E7",
+      "title": "Cashier screen + hotkeys + HID barcode scanner",
+      "deps": ["E6"],
+      "stage": "G1",
+      "done_when": "AT-04, AT-08, AT-09",
+      "ref": "docs/12 §2"
+    },
+    {
+      "id": "E8",
+      "title": "ESC/POS bill printing + async print queue + reprint",
+      "deps": ["E6"],
+      "stage": "G1",
+      "done_when": "AT-07",
+      "ref": "docs/12 §2"
+    },
+    {
+      "id": "E9",
+      "title": "Shifts: open, cash in/out, blind close, close receipt",
+      "deps": ["E7"],
+      "stage": "G1",
+      "done_when": "AT-19",
+      "ref": "docs/12 §2"
+    },
+    {
+      "id": "E10",
+      "title": "Returns, order voids",
+      "deps": ["E7"],
+      "stage": "G1",
+      "done_when": "AT-17, AT-18",
+      "ref": "docs/12 §2"
+    },
+    {
+      "id": "E11",
+      "title": "Products, barcodes, file import, label printing",
+      "deps": ["E6"],
+      "stage": "G1",
+      "done_when": "AT-34",
+      "ref": "docs/12 §2"
+    },
+    {
+      "id": "E12",
+      "title": "Purchase receipts, adjustments, stocktake, stock card",
+      "deps": ["E6"],
+      "stage": "G1",
+      "done_when": "AT-12, AT-15",
+      "ref": "docs/12 §2"
+    },
+    {
+      "id": "E13",
+      "title": "On-device reports + Excel export",
+      "deps": ["E7", "E12"],
+      "stage": "G1",
+      "done_when": "AT-24, AT-25",
+      "ref": "docs/12 §2"
+    },
+    {
+      "id": "E14",
+      "title": "Backup/restore, epoch handling",
+      "deps": ["E4"],
+      "stage": "G1",
+      "done_when": "AT-30, AT-31",
+      "ref": "docs/12 §2"
+    },
+    {
+      "id": "E15",
+      "title": "Signed auto-update, blocked while shift open",
+      "deps": ["E6"],
+      "stage": "G1",
+      "done_when": "AT-32",
+      "ref": "docs/12 §2"
+    },
+    {
+      "id": "E16",
+      "title": "Minimal web admin: users, POS devices, anomalies",
+      "deps": ["E3", "E4"],
+      "stage": "G1",
+      "done_when": "—",
+      "ref": "docs/12 §2"
+    },
+    {
+      "id": "E17",
+      "title": "10k-SKU perf script + real power-cut test",
+      "deps": ["E7"],
+      "stage": "G1",
+      "done_when": "AT-02, AT-09, AT-10",
+      "ref": "docs/12 §2"
+    },
+    {
+      "id": "G2",
+      "title": "Stage G2 bundle (E20–E27, after Mốc 1): payOS + reconciliation, e-invoices, legacy data import, mobile web, retail-mcp, AI gateway, Hermes eval set, quotas & cost metering",
+      "deps": [],
+      "stage": "G2",
+      "gate": "Mốc 1 — toàn bộ G1 (E1–E17) xong",
+      "done_when": "—",
+      "ref": "docs/12 §2"
+    }
+  ]
 }
