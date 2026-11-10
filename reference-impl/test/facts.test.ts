@@ -89,6 +89,31 @@ test('P1-5 — sai nhãn chỉ tiêu: đúng con số nhưng gõ tay vào mẫu 
   assert.equal(wrongLabel2.status, 'refused');
 });
 
+test('P1-5/T06 — ô giữ chỗ điền cả nhãn lẫn giá trị (AC2 docs/14)', () => {
+  const db = seededDb();
+  const facts = [
+    factCode(db, { name: 'revenue', label: 'doanh thu', value: 128_450_000, unit: 'đ' }),
+    factCode(db, { name: 'refunds', label: 'tiền hoàn', value: 1_254_000, unit: 'đ' }),
+  ];
+  const r = bindFacts('Tháng 10: {{revenue}}, {{refunds}}.', facts, groundingContracts());
+  assert.equal(r.status, 'grounded', JSON.stringify(r));
+  if (r.status !== 'grounded') return;
+  assert.equal(r.answer, 'Tháng 10: doanh thu 128.450.000đ, tiền hoàn 1.254.000đ.');
+});
+
+test('P1-5/T06 — văn xuôi gán nhầm nhãn chỉ tiêu => refused label_mismatch', () => {
+  const db = seededDb();
+  const facts = [
+    factCode(db, { name: 'revenue', label: 'doanh thu', value: 128_450_000, unit: 'đ' }),
+    factCode(db, { name: 'refunds', label: 'tiền hoàn', value: 1_254_000, unit: 'đ' }),
+  ];
+  // 1.254.000đ là TIỀN HOÀN; mẫu gán nó cho "Doanh thu" — đúng số, sai nhãn
+  const r = bindFacts('Doanh thu {{refunds}}', facts, groundingContracts());
+  assert.equal(r.status, 'refused', JSON.stringify(r));
+  if (r.status !== 'refused') return;
+  assert.ok(r.reasons.some((x) => x.startsWith('label_mismatch')), JSON.stringify(r.reasons));
+});
+
 test('số đúng + nhãn đúng qua mã => grounded, gateway điền số, checkGrounded qua', () => {
   const db = seededDb();
   const facts = sampleFacts(db);
