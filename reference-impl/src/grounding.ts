@@ -1,12 +1,20 @@
 /**
  * KIỂM SỐ cho câu trả lời của Hermes (lớp phòng thủ cuối, chạy ở AI gateway trước khi trả lời người dùng).
  *
- * Quy tắc: mọi con số tiền/số lượng/tỷ lệ trong câu trả lời phải xuất hiện trong kết quả công cụ
- * (hoặc trong câu hỏi), cho phép làm tròn đúng theo cách viết (vd "1,3 triệu" khớp 1.254.000).
- * Không khớp => gateway yêu cầu model trả lời lại một lần; vẫn sai => trả bảng số liệu gốc kèm cảnh báo.
+ * P1-5 — số theo THAM CHIẾU, không theo giá trị:
+ * - Mỗi con số model được nhắc tới phải đi qua một mã chỉ tiêu ({{revenue}}, {{inventory_cost}}...)
+ *   khai báo trong mcp.grounding.contracts (specs/mcp/hermes-tools.json). Mẫu trả lời không được
+ *   tự gõ chữ số cho các nhãn này — gateway điền số theo mã.
+ * - bindFacts(): điền số vào mẫu theo mã, chỉ dùng fact đã kiểm (facts.ts + fact_numbers.ts).
+ *   Trả 'refused' khi hợp đồng thiếu mã, chưa có fact đã kiểm, hoặc mẫu còn số tự do.
+ * - checkGrounded(): lớp dự phòng cuối — mọi con số trong câu trả lời cuối phải nằm trong
+ *   tập số đã điền (hoặc trong câu hỏi). Không còn gom mọi số từ JSON công cụ.
  *
  * Đây là kiểm tra heuristic, KHÔNG thay thế nguyên tắc "model không tự tính" (xem docs/07-hermes-ai.md).
  */
+import { readFileSync } from 'node:fs';
+import { factNumberBase, formatFactNumber, readFactNumber, type FactNumber, type FactNumberBase } from './fact_numbers.ts';
+import type { FactResolution } from './facts.ts';
 
 const UNIT: Record<string, number> = {
   nghìn: 1e3, ngàn: 1e3, k: 1e3, triệu: 1e6, tr: 1e6, tỷ: 1e9, tỉ: 1e9,
@@ -60,18 +68,90 @@ export function extractMentions(text: string): Mention[] {
   return out;
 }
 
-function collectNumbers(v: unknown, acc: number[]): void {
-  if (typeof v === 'number' && Number.isFinite(v)) acc.push(v);
-  else if (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim())) acc.push(Number(v));
-  else if (Array.isArray(v)) {
-    acc.push(v.length);
-    v.forEach((x) => collectNumbers(x, acc));
-  } else if (v && typeof v === 'object') Object.values(v).forEach((x) => collectNumbers(x, acc));
+// ---------------------------------------------------------------------
+// Hợp đồng mã chỉ tiêu (mcp.grounding.contracts) + điền số theo mã
+// ---------------------------------------------------------------------
+
+export interface GroundingContract {
+  code: string;
+  label: string;
+  unit?: string;
 }
 
-export function checkGrounded(answer: string, toolOutputs: unknown[], question = ''): { ok: boolean; ungrounded: string[] } {
-  const nums: number[] = [];
-  toolOutputs.forEach((o) => collectNumbers(o, nums));
+const TOOLS_SPEC = new URL('../../specs/mcp/hermes-tools.json', import.meta.url);
+
+/** Hợp đồng mã chỉ tiêu từ specs/mcp/hermes-tools.json -> grounding.contracts. */
+export function groundingContracts(): GroundingContract[] {
+  try {
+    const doc = JSON.parse(readFileSync(TOOLS_SPEC, 'utf8')) as { grounding?: { contracts?: GroundingContract[] } };
+    return Array.isArray(doc?.grounding?.contracts) ? doc.grounding.contracts : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Mã có nằm trong hợp đồng grounding.contracts không. */
+export function requireFactCode(code: string, contract: GroundingContract[]): boolean {
+  return contract.some((c) => c.code === code);
+}
+
+const PLACEHOLDER_RE = /\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g;
+
+export type BindResult =
+  | { status: 'grounded'; answer: string; numbers: number[] }
+  | { status: 'refused'; reasons: string[] };
+
+/**
+ * Điền số vào mẫu trả lời theo mã chỉ tiêu.
+ * Trả 'refused' khi: mã không có trong hợp đồng (contract_missing_code),
+ * chưa có fact đã kiểm cho mã đó (fact_missing), hoặc mẫu còn số tự do
+ * (free_number — chỉ cho phép số nhắc lại từ câu hỏi; ngày tháng/số chứng từ
+ * đã được extractMentions lọc).
+ */
+export function bindFacts(
+  template: string,
+  facts: FactResolution[],
+  contract: GroundingContract[],
+  question = '',
+): BindResult {
+  const reasons: string[] = [];
+  const base: FactNumberBase = factNumberBase(facts);
+  const codes = [...new Set([...template.matchAll(PLACEHOLDER_RE)].map((m) => m[1]))];
+  const bound = new Map<string, FactNumber>();
+  for (const code of codes) {
+    if (!requireFactCode(code, contract)) {
+      reasons.push(`contract_missing_code:${code}`);
+      continue;
+    }
+    const n = readFactNumber(base, code);
+    if (!n) {
+      reasons.push(`fact_missing:${code}`);
+      continue;
+    }
+    bound.set(code, n);
+  }
+  const questionNums = extractMentions(question).map((m) => m.value);
+  const stripped = template.replace(PLACEHOLDER_RE, ' ');
+  for (const m of extractMentions(stripped)) {
+    const allowed = questionNums.some((q) => Math.abs(Math.abs(q) - m.value) <= m.tolerance + 1e-9);
+    if (!allowed) reasons.push(`free_number:${m.raw}`);
+  }
+  if (reasons.length > 0) return { status: 'refused', reasons };
+  const answer = template.replace(PLACEHOLDER_RE, (_all, code: string) => formatFactNumber(bound.get(code)!));
+  return { status: 'grounded', answer, numbers: [...bound.values()].map((n) => n.value) };
+}
+
+/**
+ * Lớp dự phòng cuối: mọi con số trong câu trả lời cuối phải xuất hiện trong tập số
+ * được cho (`allowedNumbers` — thường là `numbers` từ bindFacts) hoặc trong câu hỏi.
+ * Tập số được cho do caller dựng từ fact đã kiểm — hàm này không quét JSON thô.
+ */
+export function checkGrounded(
+  answer: string,
+  allowedNumbers: Iterable<number>,
+  question = '',
+): { ok: boolean; ungrounded: string[] } {
+  const nums = [...allowedNumbers];
   extractMentions(question).forEach((m) => nums.push(m.value));
   const ungrounded: string[] = [];
   for (const m of extractMentions(answer)) {
