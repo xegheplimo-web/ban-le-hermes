@@ -231,16 +231,21 @@ CREATE TABLE IF NOT EXISTS payments (
   created_at   TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_payments_order ON payments(order_id);
+-- Một intent thanh toán chỉ gắn vào MỘT payment (chặn dùng lại ở lớp CSDL)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payments_intent ON payments(intent_id) WHERE intent_id IS NOT NULL;
 
 -- Bất biến thanh toán ở mức CSDL (phòng thủ nhiều lớp):
--- 1) "đã xác minh" chỉ khi có ý định thanh toán đã được nhà cung cấp xác nhận đúng số tiền
+-- 1) "đã xác minh" chỉ khi có ý định thanh toán đã được nhà cung cấp xác nhận đúng số tiền,
+--    đúng giỏ hàng (client_txn_id của intent khớp đơn) và chưa bị payment nào dùng
 CREATE TRIGGER IF NOT EXISTS trg_payment_verified_requires_intent
 BEFORE INSERT ON payments
 WHEN NEW.verification = 'provider_verified'
  AND NOT EXISTS (SELECT 1 FROM payment_intents i
+                 JOIN orders o ON o.id = NEW.order_id AND o.client_txn_id = i.client_txn_id
                  WHERE i.id = NEW.intent_id AND i.status = 'paid_verified' AND i.amount = NEW.amount)
+ AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.intent_id = NEW.intent_id)
 BEGIN
-  SELECT RAISE(ABORT, 'PAYMENT_NOT_VERIFIED: chưa có xác nhận hợp lệ từ cổng thanh toán');
+  SELECT RAISE(ABORT, 'PAYMENT_NOT_VERIFIED: intent thanh toán không hợp lệ, sai giỏ hàng hoặc đã được dùng');
 END;
 -- 2) xác nhận thủ công chỉ do quản lý/chủ, và không bao giờ được gắn nhãn "đã xác minh"
 CREATE TRIGGER IF NOT EXISTS trg_payment_attest_requires_manager

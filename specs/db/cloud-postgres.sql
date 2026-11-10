@@ -229,6 +229,11 @@ CREATE TABLE payments (
 ) PARTITION BY RANGE (created_at);
 CREATE INDEX ON payments(order_id);
 CREATE INDEX ON payments(store_id, verification, reconciled_at);
+-- Tra cứu "intent này đã gắn payment nào chưa". Không đặt UNIQUE(intent_id):
+-- unique index trên bảng partition phải chứa khóa partition (created_at),
+-- không tương đương "một intent – một payment". Lớp bảo đảm thật nằm ở
+-- payment_intents.consumed_at + trigger trg_payment_verified_requires_intent.
+CREATE INDEX ON payments(intent_id) WHERE intent_id IS NOT NULL;
 
 CREATE TABLE returns (
   id                uuid PRIMARY KEY,
@@ -388,6 +393,11 @@ CREATE TABLE payment_intents (
   status        text NOT NULL CHECK (status IN ('created','paid_verified','expired','cancelled')),
   provider_ref  text,
   verified_at   timestamptz,
+  -- Applier đóng dấu khi gắn intent vào payment: UPDATE ... SET consumed_at = now()
+  -- WHERE id = ? AND consumed_at IS NULL trong CÙNG transaction INSERT payments.
+  -- 0 dòng bị ảnh hưởng => intent đã dùng => rollback. Đây là khóa "một intent –
+  -- một payment" chịu được partition và chạy song song (khóa dòng intents).
+  consumed_at   timestamptz,
   expires_at    timestamptz NOT NULL,
   created_at    timestamptz NOT NULL DEFAULT now()
 );
@@ -424,6 +434,35 @@ CREATE TABLE invoices (
 );
 -- Mỗi đơn chỉ có tối đa MỘT hóa đơn đang hiệu lực/đang phát hành (chống phát hành trùng)
 CREATE UNIQUE INDEX invoices_one_active ON invoices(order_id) WHERE status IN ('queued','issuing','issued');
+
+-- Một payment intent chỉ thanh toán được MỘT payment: bắt buộc provider_verified,
+-- intent tồn tại cùng tenant/cửa hàng, đã paid_verified, đúng số tiền, và chưa
+-- bị payment nào dùng. Tương đương trg_payment_verified_requires_intent ở quầy
+-- (specs/db/pos-sqlite.sql). Lưu ý: trigger chạy trên bảng partition payments,
+-- PG nhân bản nó xuống từng partition.
+CREATE OR REPLACE FUNCTION app.guard_payment_intent() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.verification = 'provider_verified' THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM app.payment_intents i
+      WHERE i.id = NEW.intent_id
+        AND i.tenant_id = NEW.tenant_id
+        AND i.store_id  = NEW.store_id
+        AND i.status = 'paid_verified'
+        AND i.amount = NEW.amount
+        AND NOT EXISTS (SELECT 1 FROM app.payments p WHERE p.intent_id = NEW.intent_id)
+    ) THEN
+      RAISE EXCEPTION 'PAYMENT_NOT_VERIFIED: intent thanh toán không hợp lệ hoặc đã được dùng';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_payment_verified_requires_intent
+BEFORE INSERT ON payments
+FOR EACH ROW EXECUTE FUNCTION app.guard_payment_intent();
 
 -- ---------------------------------------------------------------------
 -- Bất thường, nhật ký, phiếu nháp chờ duyệt
