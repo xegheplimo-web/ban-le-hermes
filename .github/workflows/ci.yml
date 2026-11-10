@@ -25,6 +25,12 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      # docs/14 T01: PR -> 8 vong, chay dem (schedule) -> 30 vong.
+      # Dat o env: job — KHONG dung `CRASH_ROUNDS=30 node ...` trong npm script
+      # vi cmd.exe/PowerShell khong hieu syntax POSIX do.
+      # Test nhan bien nay qua npm run gates -> npm test -> test/crash.test.ts.
+      CRASH_ROUNDS: ${{ github.event_name == 'schedule' && 30 || 8 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4

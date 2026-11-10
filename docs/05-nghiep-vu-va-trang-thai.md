@@ -106,8 +106,9 @@ Trả hàng **không có đơn gốc**: không hỗ trợ ở G1–G2 (là kẽ 
 - **Kiểm kê**:
   1. Tạo phiếu kiểm kê (có thể theo nhóm hàng / kệ).
   2. Đếm từng món: lưu **số đếm + tồn hệ thống tại lúc đếm + thời điểm đếm**. Quầy vẫn bán.
-  3. Chốt: chênh = đếm − tồn lúc đếm. Đám mây tính lại "tồn lúc đếm" theo sổ của mình (gồm cả phiếu làm trên web) và dùng số của đám mây; khác số quầy thì ghi `stocktake_recomputed`.
-  4. Khuyến nghị: đồng bộ mọi quầy trước khi chốt (giao diện cảnh báo nếu có quầy còn sự kiện chưa gửi).
+  3. Chốt: chênh = đếm − tồn lúc đếm. Đám mây tính lại "tồn lúc đếm" theo sổ của mình (gồm cả phiếu làm trên web) và dùng số của đám mây; khác số quầy thì ghi `stocktake_recomputed` (mức `warn`).
+  4. Biến động có `occurred_at` ≤ `counted_at` đến đám mây **sau khi** mốc kiểm kê đã chốt là sự kiện "đến muộn" — số đếm đã phản ánh nó. Đám mây vẫn ghi biến động (doanh thu, giá vốn của chứng từ gốc không đổi), kèm một dòng sổ bù `stocktake_correction` ngược dấu tham chiếu phiếu kiểm kê, và tạo bất thường `late_event_after_stocktake` mức `warn`.
+  5. Khuyến nghị: đồng bộ mọi quầy trước khi chốt (giao diện cảnh báo nếu có quầy còn sự kiện chưa gửi).
 
 ## 6. Bảng mã lỗi (ổn định — giao diện và test bắt theo mã)
 

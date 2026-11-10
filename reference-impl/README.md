@@ -11,7 +11,7 @@ Cần Node.js ≥ 22.18 (dùng `node:sqlite` và chạy TypeScript trực tiếp
 ```bash
 cd reference-impl
 npm test              # 37 test, ~15 giây
-npm run test:crash    # thử giết tiến trình 30 lần giữa lúc bán
+npm run test:crash    # thử giết tiến trình giữa lúc bán (mặc định 8 vòng; CRASH_ROUNDS=30 cho đợt đêm)
 ```
 
 ## Cấu trúc
