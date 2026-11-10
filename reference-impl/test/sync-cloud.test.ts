@@ -1,9 +1,11 @@
-import { test } from 'node:test';
+import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeWorld, cashSale, txn, PINS, syncOnce } from './helpers.ts';
+import { makeWorld, cashSale, txn, PINS, syncOnce, checkWorldsLedgerSum } from './helpers.ts';
 import { one, all } from '../src/db.ts';
 import { payosSign } from '../src/payos.ts';
 import { verifyAuditChain } from '../src/audit.ts';
+
+afterEach(checkWorldsLedgerSum);
 
 test('hai quầy mất mạng cùng bán "hộp sữa cuối cùng": không trùng đơn, tồn = tổng biến động, có cờ tồn âm', () => {
   const w = makeWorld();
@@ -179,6 +181,134 @@ test('kiểm kê trong lúc vẫn bán: chênh lệch tính theo tồn TẠI LÚ
   assert.equal(w.cloud.stockOf(w.products.milk).qtyMilli, 13_000);
   assert.equal(pos.stockOf(w.products.milk), 13_000);
   assert.equal(w.cloud.anomalies('stocktake_recomputed').length, 0);
+});
+
+test('kiểm kê: đơn xảy ra TRƯỚC mốc đếm nhưng đồng bộ SAU — vẫn ghi sổ, tự bù stocktake_correction, tồn giữ đúng số đếm', () => {
+  const w = makeWorld();
+  const posA = w.newPos('dev-A', 'Q1');
+  const posB = w.newPos('dev-B', 'Q2');
+  posA.openShift({ cashierId: w.users.cashier, openingCash: 0 });
+  posB.openShift({ cashierId: w.users.cashier2, openingCash: 0 });
+
+  // Quầy B bán 1 sữa lúc T1 nhưng mất mạng — sự kiện chưa tới đám mây
+  w.clock.advance(60_000);
+  posB.commitSale(cashSale(w.users.cashier2, [{ productId: w.products.milk, qtyMilli: 1_000 }], 32_000));
+
+  // Quầy A kiểm kê lúc T2 > T1: thực tế trên kệ còn 19 (hộp B vừa bán đã mất);
+  // màn hình quầy A chưa biết đơn của B nên vẫn hiện 20
+  w.clock.advance(60_000);
+  const st = posA.startStocktake({ userId: w.users.stockkeeper });
+  posA.countStocktakeLine({ stocktakeId: st, productId: w.products.milk, countedQtyMilli: 19_000, userId: w.users.stockkeeper });
+  w.clock.advance(60_000);
+  const deltas = posA.postStocktake({ stocktakeId: st, userId: w.users.manager });
+  assert.deepEqual(deltas, [{ productId: w.products.milk, deltaMilli: -1_000 }]);
+  syncOnce(posA, w.cloud);
+  assert.equal(w.cloud.stockOf(w.products.milk).qtyMilli, 19_000);
+
+  // Đơn của B tới đám mây SAU phiếu kiểm kê (occurred_at <= counted_at):
+  // số đếm đã phản ánh hộp mất => tồn phải giữ 19, không tụt còn 18
+  syncOnce(posB, w.cloud);
+  assert.equal(w.cloud.stockOf(w.products.milk).qtyMilli, 19_000);
+  const corr = all(w.cloud.db, `SELECT * FROM ledger WHERE kind = 'stocktake_correction' AND product_id = ?`, w.products.milk);
+  assert.equal(corr.length, 1);
+  assert.equal(corr[0].qty_delta_milli, 1_000);
+  assert.equal(corr[0].ref_id, st);
+  const late = w.cloud.anomalies('late_event_after_stocktake');
+  assert.equal(late.length, 1);
+  assert.equal(late[0].severity, 'warn');
+  // Quầy A kéo về tồn đúng sau lần đồng bộ kế tiếp
+  syncOnce(posA, w.cloud);
+  assert.equal(posA.stockOf(w.products.milk), 19_000);
+});
+
+test('kiểm kê: nhiều mốc liên tiếp — biến động đến muộn bù theo mốc GẦN NHẤT, tồn hội tụ về lần đếm mới nhất', () => {
+  const w = makeWorld();
+  const posA = w.newPos('dev-A', 'Q1');
+  const posB = w.newPos('dev-B', 'Q2');
+  posA.openShift({ cashierId: w.users.cashier, openingCash: 0 });
+  posB.openShift({ cashierId: w.users.cashier2, openingCash: 0 });
+
+  // Kiểm kê 1 lúc T1: đếm 19.5 (thiếu 0.5 so với sổ 20)
+  w.clock.advance(60_000);
+  const st1 = posA.startStocktake({ userId: w.users.stockkeeper });
+  posA.countStocktakeLine({ stocktakeId: st1, productId: w.products.milk, countedQtyMilli: 19_500, userId: w.users.stockkeeper });
+  w.clock.advance(60_000);
+  posA.postStocktake({ stocktakeId: st1, userId: w.users.manager });
+  syncOnce(posA, w.cloud);
+  assert.equal(w.cloud.stockOf(w.products.milk).qtyMilli, 19_500);
+
+  // Bán 1 sữa lúc T2 (T1 < T2 < T3), chưa đồng bộ
+  w.clock.advance(60_000);
+  posB.commitSale(cashSale(w.users.cashier2, [{ productId: w.products.milk, qtyMilli: 1_000 }], 32_000));
+
+  // Kiểm kê 2 lúc T3: thực tế 18.5 (19.5 đã đếm − 1 đã bán); quầy A thấy 19.5 theo sổ đám mây
+  w.clock.advance(60_000);
+  const st2 = posA.startStocktake({ userId: w.users.stockkeeper });
+  posA.countStocktakeLine({ stocktakeId: st2, productId: w.products.milk, countedQtyMilli: 18_500, userId: w.users.stockkeeper });
+  w.clock.advance(60_000);
+  posA.postStocktake({ stocktakeId: st2, userId: w.users.manager });
+  syncOnce(posA, w.cloud);
+  assert.equal(w.cloud.stockOf(w.products.milk).qtyMilli, 18_500);
+
+  // Đơn của B (occurred_at = T2 <= T3) đến muộn: bù theo mốc gần nhất là st2
+  syncOnce(posB, w.cloud);
+  assert.equal(w.cloud.stockOf(w.products.milk).qtyMilli, 18_500);
+  const corr = all(w.cloud.db, `SELECT * FROM ledger WHERE kind = 'stocktake_correction' AND product_id = ?`, w.products.milk);
+  assert.equal(corr.length, 1);
+  assert.equal(corr[0].qty_delta_milli, 1_000);
+  assert.equal(corr[0].ref_id, st2);
+});
+
+test('kiểm kê: biến động xảy ra SAU mốc đếm (đến đúng lúc, không muộn) không bị bù', () => {
+  const w = makeWorld();
+  const posA = w.newPos('dev-A', 'Q1');
+  const posB = w.newPos('dev-B', 'Q2');
+  posA.openShift({ cashierId: w.users.cashier, openingCash: 0 });
+  posB.openShift({ cashierId: w.users.cashier2, openingCash: 0 });
+
+  w.clock.advance(60_000);
+  const st = posA.startStocktake({ userId: w.users.stockkeeper });
+  posA.countStocktakeLine({ stocktakeId: st, productId: w.products.milk, countedQtyMilli: 19_000, userId: w.users.stockkeeper });
+  w.clock.advance(60_000);
+  posA.postStocktake({ stocktakeId: st, userId: w.users.manager });
+  syncOnce(posA, w.cloud);
+  assert.equal(w.cloud.stockOf(w.products.milk).qtyMilli, 19_000);
+
+  // Bán SAU lúc đếm (occurred_at > counted_at): trừ kho bình thường, không dòng bù, không cờ
+  w.clock.advance(60_000);
+  posB.commitSale(cashSale(w.users.cashier2, [{ productId: w.products.milk, qtyMilli: 1_000 }], 32_000));
+  syncOnce(posB, w.cloud);
+  assert.equal(w.cloud.stockOf(w.products.milk).qtyMilli, 18_000);
+  assert.equal(one(w.cloud.db, `SELECT COUNT(*) AS n FROM ledger WHERE kind = 'stocktake_correction'`)!.n, 0);
+  assert.equal(w.cloud.anomalies('late_event_after_stocktake').length, 0);
+});
+
+test('kiểm kê: đám mây biết đơn mà quầy chưa kéo — stocktake_recomputed mức warn, chênh theo sổ đám mây', () => {
+  const w = makeWorld();
+  const posA = w.newPos('dev-A', 'Q1');
+  const posB = w.newPos('dev-B', 'Q2');
+  posA.openShift({ cashierId: w.users.cashier, openingCash: 0 });
+  posB.openShift({ cashierId: w.users.cashier2, openingCash: 0 });
+
+  // Bán 1 sữa ở quầy B và đồng bộ — đám mây còn 19, quầy A chưa biết (chưa kéo)
+  w.clock.advance(60_000);
+  posB.commitSale(cashSale(w.users.cashier2, [{ productId: w.products.milk, qtyMilli: 1_000 }], 32_000));
+  syncOnce(posB, w.cloud);
+  assert.equal(w.cloud.stockOf(w.products.milk).qtyMilli, 19_000);
+
+  // Quầy A đếm thực tế 18 (thiếu thêm 1 so với 19) lúc T2; màn hình quầy vẫn hiện 20
+  w.clock.advance(60_000);
+  const st = posA.startStocktake({ userId: w.users.stockkeeper });
+  posA.countStocktakeLine({ stocktakeId: st, productId: w.products.milk, countedQtyMilli: 18_000, userId: w.users.stockkeeper });
+  w.clock.advance(60_000);
+  posA.postStocktake({ stocktakeId: st, userId: w.users.manager });
+  syncOnce(posA, w.cloud);
+
+  // Đám mây tính lại: asOf(T2) = 19 (đã trừ đơn B) => delta = -1, khác posDelta = -2 => warn
+  const rec = w.cloud.anomalies('stocktake_recomputed');
+  assert.equal(rec.length, 1);
+  assert.equal(rec[0].severity, 'warn');
+  assert.equal(w.cloud.stockOf(w.products.milk).qtyMilli, 18_000);
 });
 
 test('chuyển khoản QR: chỉ ghi "đã nhận" khi webhook có chữ ký hợp lệ, đúng số tiền; thiếu xác nhận thì bị chặn ở cả code lẫn CSDL', () => {

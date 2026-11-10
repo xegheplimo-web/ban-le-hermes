@@ -30,15 +30,38 @@ CREATE TABLE IF NOT EXISTS ledger (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   product_id TEXT NOT NULL,
   qty_delta_milli INTEGER NOT NULL,
-  value_delta INTEGER NOT NULL,
-  kind TEXT NOT NULL,
+  value_delta INTEGER NOT NULL,                   -- thay đổi GIÁ TRỊ TỒN (đồng), không phải giá vốn dòng bán
+  kind TEXT NOT NULL,                             -- ..., 'stocktake_correction' = bù biến động đến sau mốc kiểm kê
   ref_type TEXT NOT NULL,
   ref_id TEXT NOT NULL,
   ref_line_id TEXT,
   occurred_at TEXT NOT NULL,
   device_id TEXT,
-  event_id TEXT
+  event_id TEXT,
+  unit_cost INTEGER                             -- giá nhập của biến động dương (receipt/opening/điều chỉnh/kiểm kê thừa)
 );
+-- Số dư stock KHÔNG do ứng dụng ghi: trigger cộng dồn mọi dòng ledger.
+CREATE TRIGGER IF NOT EXISTS trg_ledger_apply_stock
+AFTER INSERT ON ledger
+BEGIN
+  INSERT INTO stock (product_id, qty_milli, inventory_value, last_unit_cost)
+  VALUES (NEW.product_id, NEW.qty_delta_milli, NEW.value_delta, COALESCE(NEW.unit_cost, 0))
+  ON CONFLICT(product_id) DO UPDATE SET
+    qty_milli = stock.qty_milli + NEW.qty_delta_milli,
+    inventory_value = stock.inventory_value + NEW.value_delta,
+    last_unit_cost = COALESCE(NEW.unit_cost, stock.last_unit_cost);
+END;
+-- Mốc kiểm kê: số đếm đã chốt theo thời điểm đếm. Biến động có occurred_at <= counted_at
+-- đến sau khi mốc tồn tại nghĩa là "đến muộn" — số đếm đã phản ánh sự kiện đó.
+CREATE TABLE IF NOT EXISTS stock_counts (
+  store_id TEXT NOT NULL,
+  product_id TEXT NOT NULL,
+  counted_at TEXT NOT NULL,
+  counted_qty_milli INTEGER NOT NULL,
+  stocktake_id TEXT NOT NULL,
+  PRIMARY KEY (stocktake_id, product_id)
+);
+CREATE INDEX IF NOT EXISTS ix_stock_counts_product ON stock_counts(product_id, counted_at);
 CREATE TABLE IF NOT EXISTS orders (
   id TEXT PRIMARY KEY, doc_no TEXT, device_id TEXT, shift_id TEXT, status TEXT, subtotal INTEGER, discount_total INTEGER,
   total INTEGER, payment_status TEXT, created_at TEXT, voided_at TEXT

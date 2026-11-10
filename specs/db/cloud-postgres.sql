@@ -307,14 +307,15 @@ CREATE TABLE stock_ledger (
   store_id        uuid NOT NULL,
   product_id      uuid NOT NULL,
   qty_delta_milli bigint NOT NULL,
-  value_delta     bigint NOT NULL,                 -- thay đổi giá trị tồn (đồng)
-  kind            text NOT NULL CHECK (kind IN ('opening','sale','void','return','receipt','adjustment','stocktake','transfer_in','transfer_out')),
+  value_delta     bigint NOT NULL,                 -- thay đổi GIÁ TRỊ TỒN (đồng), không phải giá vốn dòng bán
+  kind            text NOT NULL CHECK (kind IN ('opening','sale','void','return','receipt','adjustment','stocktake','stocktake_correction','transfer_in','transfer_out')),
   ref_type        text NOT NULL,
   ref_id          uuid NOT NULL,
   ref_line_id     uuid,
   occurred_at     timestamptz NOT NULL,            -- thời điểm xảy ra tại quầy (dùng để tính tồn "tại lúc đếm")
   device_id       uuid,
   event_id        uuid,
+  unit_cost       bigint,                          -- giá nhập của biến động dương (receipt/opening/điều chỉnh/kiểm kê thừa)
   PRIMARY KEY (id, occurred_at)
 ) PARTITION BY RANGE (occurred_at);
 CREATE INDEX ON stock_ledger(store_id, product_id, occurred_at);
@@ -330,6 +331,27 @@ CREATE TABLE stock_balances (
   PRIMARY KEY (store_id, product_id),
   CHECK (qty_milli > 0 OR inventory_value = 0)
 );
+
+-- Số dư tồn KHÔNG do ứng dụng ghi: trigger sau mỗi INSERT ledger cộng dồn.
+-- role app_apply chỉ cần INSERT trên stock_ledger, không cần UPDATE stock_balances.
+CREATE OR REPLACE FUNCTION app.apply_stock_ledger() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO app.stock_balances (tenant_id, store_id, product_id, qty_milli, inventory_value, last_unit_cost, updated_at)
+  VALUES (NEW.tenant_id, NEW.store_id, NEW.product_id, NEW.qty_delta_milli, NEW.value_delta,
+          COALESCE(NEW.unit_cost, 0), now())
+  ON CONFLICT (store_id, product_id) DO UPDATE SET
+    qty_milli       = stock_balances.qty_milli + NEW.qty_delta_milli,
+    inventory_value = stock_balances.inventory_value + NEW.value_delta,
+    last_unit_cost  = COALESCE(NEW.unit_cost, stock_balances.last_unit_cost),
+    updated_at      = now();
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_stock_ledger_apply_balance
+AFTER INSERT ON stock_ledger
+FOR EACH ROW EXECUTE FUNCTION app.apply_stock_ledger();
 
 CREATE TABLE purchase_receipts (
   id            uuid PRIMARY KEY,
@@ -375,6 +397,22 @@ CREATE TABLE stocktake_lines (
   counted_by          uuid NOT NULL,
   PRIMARY KEY (stocktake_id, product_id)
 );
+
+-- Mốc kiểm kê đã chốt: số đếm theo thời điểm đếm. Biến động có occurred_at <= counted_at
+-- đến sau khi mốc tồn tại nghĩa là "đến muộn" (đơn hàng đồng bộ trễ, máy lệch đồng hồ) —
+-- số đếm đã phản ánh sự kiện đó, nên bộ áp dụng sự kiện ghi biến động gốc rồi tự bù một
+-- dòng stock_ledger kind='stocktake_correction' ngược dấu tham chiếu stocktake_id.
+CREATE TABLE stock_counts (
+  tenant_id         uuid NOT NULL,
+  store_id          uuid NOT NULL,
+  stocktake_id      uuid NOT NULL REFERENCES stocktakes(id),
+  product_id        uuid NOT NULL,
+  counted_at        timestamptz NOT NULL,
+  counted_qty_milli bigint NOT NULL,
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (stocktake_id, product_id)
+);
+CREATE INDEX ON stock_counts(store_id, product_id, counted_at);
 
 -- ---------------------------------------------------------------------
 -- Thanh toán chuyển khoản và hóa đơn điện tử
@@ -472,7 +510,8 @@ CREATE TABLE anomalies (
   tenant_id     uuid NOT NULL,
   store_id      uuid NOT NULL,
   kind          text NOT NULL,   -- negative_stock, cash_discrepancy, price_override, over_return, manual_transfer_unverified,
-                                 -- payment_without_order, paid_after_cancel, device_seq_reused, stocktake_recomputed, cost_variance ...
+                                 -- payment_without_order, paid_after_cancel, device_seq_reused, stocktake_recomputed (warn),
+                                 -- late_event_after_stocktake, cost_variance ...
   severity      text NOT NULL CHECK (severity IN ('info','warn','error')),
   ref_type      text,
   ref_id        text,
@@ -632,6 +671,9 @@ CREATE POLICY order_lines_isolation ON order_lines
   USING (tenant_id = current_setting('app.tenant_id', true)::uuid AND app.current_store_ok(store_id));
 ALTER TABLE stock_balances ENABLE ROW LEVEL SECURITY;
 CREATE POLICY stock_isolation ON stock_balances
+  USING (tenant_id = current_setting('app.tenant_id', true)::uuid AND app.current_store_ok(store_id));
+ALTER TABLE stock_counts ENABLE ROW LEVEL SECURITY;
+CREATE POLICY stock_counts_isolation ON stock_counts
   USING (tenant_id = current_setting('app.tenant_id', true)::uuid AND app.current_store_ok(store_id));
 ALTER TABLE products ENABLE ROW LEVEL SECURITY;
 CREATE POLICY products_isolation ON products

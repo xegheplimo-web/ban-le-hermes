@@ -1,10 +1,12 @@
-import { test } from 'node:test';
+import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { makeWorld, cashSale, txn, PINS } from './helpers.ts';
+import { makeWorld, cashSale, txn, PINS, checkWorldsLedgerSum } from './helpers.ts';
 import { PosStore } from '../src/pos.ts';
 import { one, all } from '../src/db.ts';
 import { verifyAuditChain } from '../src/audit.ts';
+
+afterEach(checkWorldsLedgerSum);
 
 test('bán hàng: đơn, dòng, thanh toán, sổ kho, outbox, nhật ký ghi cùng lúc; tồn hiển thị giảm', () => {
   const w = makeWorld();

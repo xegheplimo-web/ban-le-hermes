@@ -1,8 +1,10 @@
-import { test } from 'node:test';
+import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeWorld, cashSale, txn, PINS, syncOnce } from './helpers.ts';
+import { makeWorld, cashSale, txn, PINS, syncOnce, checkWorldsLedgerSum } from './helpers.ts';
 import { one, all } from '../src/db.ts';
 import { refundForReturn, allocateProportional } from '../src/money.ts';
+
+afterEach(checkWorldsLedgerSum);
 
 const mgr = (w: ReturnType<typeof makeWorld>) => ({ userId: w.users.manager, pin: PINS.manager });
 

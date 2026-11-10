@@ -1,10 +1,12 @@
-import { test } from 'node:test';
+import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { makeWorld, txn, type World } from './helpers.ts';
+import { makeWorld, txn, type World, checkWorldsLedgerSum } from './helpers.ts';
 import { PosStore } from '../src/pos.ts';
 import { payosSign } from '../src/payos.ts';
 import { one } from '../src/db.ts';
+
+afterEach(checkWorldsLedgerSum);
 
 const KEY = 'checksum-key-test';
 
