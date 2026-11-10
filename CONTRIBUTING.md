@@ -47,7 +47,7 @@ Tiện ích:
 
 ```bash
 npm run preflight      # kiểm tra môi trường + control plane, không chạy gate
-npm run test:crash     # stress: giết tiến trình 30 lần (CRASH_ROUNDS=30)
+npm run test:crash     # stress: giết tiến trình (mặc định 8 vòng; đặt CRASH_ROUNDS=30 cho đợt đêm)
 cd reference-impl && npm run typecheck   # typecheck riêng workspace
 ```
 

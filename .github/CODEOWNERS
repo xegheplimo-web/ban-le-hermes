@@ -12,6 +12,12 @@
 /reference-impl/src/payos.ts                @xegheplimo-web
 /reference-impl/src/cloud.ts                @xegheplimo-web
 
+# Dong bo, phan quyen, nhat ky, ranh gioi AI (reference-impl)
+/reference-impl/src/sync.ts                 @xegheplimo-web
+/reference-impl/src/permissions.ts          @xegheplimo-web
+/reference-impl/src/audit.ts                @xegheplimo-web
+/reference-impl/src/grounding.ts            @xegheplimo-web
+
 # Dac ta normative: schema DB + toan bo test loi
 /specs/db/                                  @xegheplimo-web
 /reference-impl/test/                       @xegheplimo-web
@@ -19,3 +25,6 @@
 # Phan quyen & cong cu Hermes MCP
 /specs/permissions/permissions.csv          @xegheplimo-web
 /specs/mcp/                                 @xegheplimo-web
+
+# Quy trinh GitHub: CI, CODEOWNERS, PR template
+/.github/                                   @xegheplimo-web
