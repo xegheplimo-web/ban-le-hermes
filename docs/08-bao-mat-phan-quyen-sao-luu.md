@@ -41,6 +41,7 @@ Quy tắc duyệt: người duyệt phải có quyền **Y** với đúng thao t
 - **RLS** theo `tenant_id` + `store_ids` trên mọi bảng nghiệp vụ; API kết nối bằng role **không phải chủ bảng** để RLS có hiệu lực. Test tự động: người dùng cửa hàng A gọi mọi endpoint với id của cửa hàng B → 0 dòng (AT-29).
 - **Role CSDL tối thiểu**: `app_api`, `app_apply`, `app_ai_ro` (chỉ SELECT view `v_ai_*` + INSERT `drafts`), `app_report`.
 - **Bí mật** (checksum key payOS, khóa API hóa đơn, khóa model) trong biến môi trường do trình quản lý bí mật cấp; không nằm trong mã nguồn hay CSDL.
+- **Cổng điền số Hermes**: `fact_catalog` (bản sao `catalog.fact_labels`) chỉ xuất bản khi mọi mã trong `mcp.grounding.contracts` đã có nhãn — thiếu mã thì không ghi. Cổng điền số chỉ đọc giá trị theo `code` từ cơ sở fact đã kiểm; mẫu trả lời của model không chứa chữ số tự do cho các nhãn chỉ tiêu.
 - **Nhật ký truy cập** web và API giữ 90 ngày.
 
 ## 5. Nhật ký kiểm toán chuỗi băm

@@ -64,6 +64,24 @@
       "format": "date"
     }
   },
+  "grounding": {
+    "placeholder_syntax": "{{<code>}}",
+    "description": "Hợp đồng kiểm số (P1-5): model viết mẫu trả lời bằng ô giữ chỗ {{code}} thay vì tự gõ chữ số; AI gateway điền số theo mã từ các fact đã kiểm (reference-impl/src/facts.ts, fact_numbers.ts, grounding.ts). Mọi chữ số tự do trong mẫu — ngoài ngày tháng và số có trong câu hỏi — đều bị từ chối. contracts = tập mã chỉ tiêu được phép trích; phải đồng bộ với catalog.fact_labels (specs/db/cloud-postgres.sql) và fact_catalog (specs/db/pos-sqlite.sql).",
+    "contracts": [
+      { "code": "revenue", "label": "doanh thu", "unit": "đ" },
+      { "code": "net_revenue", "label": "doanh thu thuần", "unit": "đ" },
+      { "code": "refunds", "label": "tiền hoàn", "unit": "đ" },
+      { "code": "cogs", "label": "giá vốn", "unit": "đ" },
+      { "code": "gross_profit", "label": "lãi gộp", "unit": "đ" },
+      { "code": "gross_margin_pct", "label": "biên lãi gộp", "unit": "%" },
+      { "code": "orders", "label": "số đơn", "unit": "đơn" },
+      { "code": "avg_order_value", "label": "giá trị trung bình mỗi đơn", "unit": "đ" },
+      { "code": "inventory_cost", "label": "giá trị tồn kho", "unit": "đ" },
+      { "code": "inventory_qty", "label": "số lượng tồn", "unit": "cái" },
+      { "code": "purchase_total", "label": "tổng tiền nhập hàng", "unit": "đ" },
+      { "code": "shift_difference", "label": "chênh lệch quỹ ca", "unit": "đ" }
+    ]
+  },
   "tools": [
     {
       "name": "get_sales_summary",

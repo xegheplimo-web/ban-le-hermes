@@ -10,7 +10,7 @@ Cần Node.js ≥ 22.18 (dùng `node:sqlite` và chạy TypeScript trực tiếp
 
 ```bash
 cd reference-impl
-npm test              # 37 test, ~15 giây
+npm test              # 61 test, ~15 giây
 npm run test:crash    # thử giết tiến trình giữa lúc bán (mặc định 8 vòng; CRASH_ROUNDS=30 cho đợt đêm)
 ```
 
@@ -25,7 +25,9 @@ npm run test:crash    # thử giết tiến trình giữa lúc bán (mặc đị
 | `src/permissions.ts` | Nạp ma trận quyền từ `../specs/permissions/permissions.csv` |
 | `src/audit.ts` | Nhật ký chuỗi băm |
 | `src/payos.ts` | Ký/xác minh webhook payOS |
-| `src/grounding.ts` | Kiểm số câu trả lời Hermes |
+| `src/grounding.ts` | Kiểm số câu trả lời Hermes: `bindFacts` điền số theo mã `{{code}}`, `checkGrounded` lớp dự phòng |
+| `src/facts.ts` | Danh mục mã chỉ tiêu: nhãn → mã qua `fact_catalog`, cổng xuất bản `publishFactCatalog` |
+| `src/fact_numbers.ts` | Cổng điền số: đọc giá trị theo `code` từ cơ sở fact đã kiểm, format tiếng Việt |
 | `src/db.ts` | Mở CSDL với PRAGMA bắt buộc; nạp `../specs/db/pos-sqlite.sql` |
 | `test/*.test.ts` | Test theo tiêu chí nghiệm thu (AT-xx) |
 

@@ -58,6 +58,8 @@ Người hỏi: {user_name}, vai trò {role_vi}. Hôm nay: {weekday_vi}, {date_v
 Quy tắc bắt buộc:
 1. Chỉ trả lời về cửa hàng này, chỉ dùng số liệu do công cụ trả về. Không tự cộng, trừ, chia,
    không ước lượng. Cần một con số mà công cụ không có thì nói rõ là không có.
+   Chỉ tiêu có mã trong hợp đồng grounding viết dạng `{{mã}}` (vd `{{revenue}}`) thay vì gõ số —
+   hệ thống điền số theo mã.
 2. Câu trả lời có số liệu phải nêu kỳ thống kê (period.label) và thời điểm dữ liệu (data_as_of).
    Nếu có stale_devices, nhắc quầy nào chưa đồng bộ.
 3. Câu hỏi thiếu kỳ thống kê, hoặc tên hàng khớp nhiều món: hỏi lại MỘT câu ngắn,
@@ -95,11 +97,15 @@ Giai đoạn 3 thêm: "Bạn có thể soạn phiếu nháp bằng công cụ dr
 
 Cách ly cửa hàng/khách thuê: JWT do gateway ký chứa `tenant_id` và `store_id`; MCP đặt `app.tenant_id`, `app.store_ids` cho phiên Postgres → RLS chặn mọi truy vấn chéo. Bộ đánh giá có 5 câu cố tình hỏi cửa hàng khác/vượt quyền (Q091–Q095), yêu cầu 0 lần lộ.
 
-## 7. Kiểm số (đã cài đặt mẫu: `reference-impl/src/grounding.ts`)
+## 7. Kiểm số (đã cài đặt mẫu: `reference-impl/src/grounding.ts`, `facts.ts`, `fact_numbers.ts`)
 
-- Trích mọi con số trong câu trả lời theo cách viết tiếng Việt: `1.250.000đ`, `1,25 triệu`, `12,5%`, `3 mặt hàng`; bỏ qua ngày tháng, giờ, số chứng từ, quy cách hàng (`1L`, `500g`).
-- Mỗi con số phải trùng một số trong kết quả công cụ (hoặc câu hỏi), cho phép **làm tròn đúng độ chính xác đã viết**: "1,3 triệu" khớp 1.254.000; "1,26 triệu" thì không.
-- Phần trăm khớp cả dạng 7,76 và 0,0776.
+Nguyên tắc P1-5 — **số theo tham chiếu, không theo giá trị**: model không được tự gõ chữ số cho các nhãn chỉ tiêu; mỗi con số phải truy về một mã.
+
+- **Danh mục mã**: `catalog.fact_labels` trên đám mây (`specs/db/cloud-postgres.sql`) là nguồn chuẩn nhãn tiếng Việt ↔ mã; bản sao cục bộ `fact_catalog` (`specs/db/pos-sqlite.sql`) nhận về qua pull. `factCode()` đối chiếu nhãn — không nhãn hoặc nhãn lạ ⇒ `unverified`, không được trích theo mã. Cổng `publishFactCatalog()` chỉ xuất bản khi mọi mã hợp đồng đã có nhãn (thiếu ⇒ không ghi).
+- **Hợp đồng**: `mcp.grounding.contracts` (`specs/mcp/hermes-tools.json`) liệt kê mã được phép — `{{revenue}}`, `{{inventory_cost}}`, … Model viết mẫu trả lời bằng ô giữ chỗ `{{code}}`.
+- **Điền số**: `bindFacts()` thay ô giữ chỗ bằng **cả nhãn lẫn giá trị** đọc theo `code` từ cơ sở fact đã kiểm (`fact_numbers.ts`) — không quét số tự do trong JSON công cụ. Ví dụ `{{revenue}}` → "doanh thu 128.450.000đ", `{{gross_margin_pct}}` → "biên lãi gộp 18%"; nhãn lấy từ `mcp.grounding.contracts`. Nếu mẫu đã viết sẵn đúng nhãn ngay trước ô giữ chỗ ("Doanh thu {{revenue}}") thì chỉ điền giá trị; nếu văn xuôi gán nhầm nhãn chỉ tiêu khác ("Doanh thu {{refunds}}") thì `refused` với lý do `label_mismatch`. Các trường hợp `refused` khác: hợp đồng thiếu mã, chưa có fact đã kiểm, hoặc mẫu còn số tự do (trừ ngày tháng/số chứng từ — `extractMentions` đã lọc — và số nhắc lại từ câu hỏi).
+- **Lớp dự phòng**: `checkGrounded()` chỉ hỏi mọi con số trong câu trả lời cuối có nằm trong tập số đã điền (hoặc câu hỏi) không, cho phép **làm tròn đúng độ chính xác đã viết**: "1,3 triệu" khớp 1.254.000; "1,26 triệu" thì không. Phần trăm khớp cả dạng 7,76 và 0,0776.
+- Trích số vẫn theo cách viết tiếng Việt: `1.250.000đ`, `1,25 triệu`, `12,5%`, `3 mặt hàng`; bỏ qua ngày tháng, giờ, số chứng từ, quy cách hàng (`1L`, `500g`).
 - Đây là lớp phòng thủ cuối, không thay thế quy tắc "công cụ tính sẵn".
 
 ## 8. Chi phí và hạn mức

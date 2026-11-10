@@ -607,6 +607,21 @@ CREATE TABLE ai_usage_monthly (
 );
 
 -- ---------------------------------------------------------------------
+-- Danh mục chỉ tiêu cho Hermes (dữ liệu tham chiếu toàn cục, không theo tenant, không RLS)
+-- Mỗi con số model đưa vào câu trả lời phải truy về một mã; nhãn tiếng Việt là chuẩn duy nhất,
+-- model không được tự đặt nhãn cho con số. Tập mã được phép trích khai báo ở
+-- specs/mcp/hermes-tools.json -> grounding.contracts.
+-- Bản sao cục bộ: fact_catalog trong pos-sqlite.sql (đồng bộ xuống quầy cùng danh mục).
+-- ---------------------------------------------------------------------
+CREATE SCHEMA IF NOT EXISTS catalog;
+CREATE TABLE catalog.fact_labels (
+  code        text PRIMARY KEY,                  -- 'revenue', 'inventory_cost', ...
+  label       text NOT NULL UNIQUE,              -- nhãn tiếng Việt chuẩn: 'doanh thu', 'giá trị tồn kho', ...
+  unit        text NOT NULL DEFAULT 'đ',
+  description text
+);
+
+-- ---------------------------------------------------------------------
 -- Bảng tổng hợp cho báo cáo và Hermes (cập nhật trong cùng giao dịch áp dụng sự kiện)
 -- ---------------------------------------------------------------------
 CREATE TABLE daily_product_sales (

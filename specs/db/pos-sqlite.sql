@@ -80,6 +80,16 @@ CREATE TABLE IF NOT EXISTS stock_server (
   pulled_at  TEXT NOT NULL
 );
 
+-- Danh mục mã chỉ tiêu cho Hermes (bản sao catalog.fact_labels trên đám mây, nhận về qua pull).
+-- Cổng điền số tra mã/nhãn tại đây — không quét số tự do bằng JS. Xuất bản qua publishFactCatalog:
+-- thiếu mã hợp đồng thì không ghi (miss = không xuất bản).
+CREATE TABLE IF NOT EXISTS fact_catalog (
+  code    TEXT PRIMARY KEY,
+  label   TEXT NOT NULL UNIQUE,
+  unit    TEXT NOT NULL DEFAULT 'đ',
+  version INTEGER NOT NULL DEFAULT 0
+);
+
 -- ---------------------------------------------------------------------
 -- Ca thu ngân và quỹ tiền mặt
 -- ---------------------------------------------------------------------
