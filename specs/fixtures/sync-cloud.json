@@ -1,0 +1,4895 @@
+{
+  "group": "sync-cloud",
+  "source": "reference-impl/test/sync-cloud.test.ts",
+  "generated_by": "tools/export-fixtures.mjs",
+  "cases": [
+    {
+      "id": "sc-001",
+      "title": "hai quầy cùng bán hộp cuối khi mất mạng: tồn âm, cờ negative_stock, giá vốn theo giá nhập gần nhất",
+      "verified_by": "hand",
+      "given": {
+        "cloud": [
+          {
+            "op": "createProduct",
+            "args": {
+              "sku": "SUA-HOP",
+              "name": "Sữa hộp (còn 1)",
+              "sellPrice": 9000,
+              "barcodes": [
+                {
+                  "code": "8930000000099"
+                }
+              ]
+            },
+            "as": "last"
+          },
+          {
+            "op": "setOpeningStock",
+            "args": {
+              "productId": "$last",
+              "qtyMilli": 1000,
+              "unitCost": 7000
+            }
+          }
+        ],
+        "pos": [
+          {
+            "name": "a",
+            "deviceId": "dev-A",
+            "prefix": "Q1"
+          },
+          {
+            "name": "b",
+            "deviceId": "dev-B",
+            "prefix": "Q2"
+          }
+        ],
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            },
+            "on": "a"
+          },
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier2",
+              "openingCash": 0
+            },
+            "on": "b"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-sc-1",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$last",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 9000,
+                  "tendered": 9000
+                }
+              ]
+            },
+            "on": "a"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-sc-2",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$last",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 9000,
+                  "tendered": 9000
+                }
+              ]
+            },
+            "on": "b"
+          }
+        ]
+      },
+      "when": {
+        "op": "sync",
+        "args": {
+          "pos": "b"
+        }
+      },
+      "then": {
+        "ok": true,
+        "after": [
+          {
+            "op": "sync",
+            "args": {
+              "pos": "a"
+            }
+          },
+          {
+            "op": "sync",
+            "args": {
+              "pos": "b"
+            }
+          }
+        ],
+        "checks": [
+          {
+            "op": "cloudStock",
+            "product": "$last",
+            "expect": {
+              "qtyMilli": -1000,
+              "value": 0
+            }
+          },
+          {
+            "op": "posStock",
+            "pos": "a",
+            "product": "$last",
+            "expect": -1000
+          },
+          {
+            "op": "posStock",
+            "pos": "b",
+            "product": "$last",
+            "expect": -1000
+          },
+          {
+            "op": "count",
+            "db": "cloud",
+            "table": "orders",
+            "expect": 2
+          },
+          {
+            "op": "anomalies",
+            "kind": "negative_stock",
+            "expect": 1
+          },
+          {
+            "op": "summary",
+            "expect": {
+              "cogs": 14000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-002",
+      "title": "push lần đầu: 6 sự kiện (mở ca + 5 đơn) áp dụng tuần tự, seq kế tiếp = 7",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-push-1",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-push-2",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-push-3",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-push-4",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-push-5",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "pushPending"
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "appliedThroughSeq": 6,
+          "expectedNextSeq": 7,
+          "results": [
+            {
+              "status": "applied"
+            },
+            {
+              "status": "applied"
+            },
+            {
+              "status": "applied"
+            },
+            {
+              "status": "applied"
+            },
+            {
+              "status": "applied"
+            },
+            {
+              "status": "applied"
+            }
+          ]
+        },
+        "checks": [
+          {
+            "op": "cloudStock",
+            "product": "$products.milk",
+            "expect": {
+              "qtyMilli": 15000
+            }
+          },
+          {
+            "op": "count",
+            "db": "cloud",
+            "table": "orders",
+            "expect": 5
+          },
+          {
+            "op": "count",
+            "db": "cloud",
+            "table": "events_inbox",
+            "expect": 6
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-003",
+      "title": "gửi lại đúng các sự kiện cũ: toàn bộ duplicate, không ghi thêm gì",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-push-1",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-push-2",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-push-3",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-push-4",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-push-5",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          },
+          {
+            "op": "pushPending"
+          }
+        ]
+      },
+      "when": {
+        "op": "pushPending"
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "appliedThroughSeq": 6,
+          "expectedNextSeq": 7,
+          "results": [
+            {
+              "status": "duplicate"
+            },
+            {
+              "status": "duplicate"
+            },
+            {
+              "status": "duplicate"
+            },
+            {
+              "status": "duplicate"
+            },
+            {
+              "status": "duplicate"
+            },
+            {
+              "status": "duplicate"
+            }
+          ]
+        },
+        "checks": [
+          {
+            "op": "count",
+            "db": "cloud",
+            "table": "events_inbox",
+            "expect": 6
+          },
+          {
+            "op": "count",
+            "db": "cloud",
+            "table": "orders",
+            "expect": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-004",
+      "title": "seq nhảy cóc (chỉ gửi seq 2 khi chưa có seq 1): bị giữ lại, không áp dụng gì",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-seq",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "pushSeq",
+        "args": {
+          "seqs": [
+            2
+          ]
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "appliedThroughSeq": 0,
+          "expectedNextSeq": 1,
+          "results": []
+        },
+        "checks": [
+          {
+            "op": "count",
+            "db": "cloud",
+            "table": "events_inbox",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "cloud",
+            "table": "orders",
+            "expect": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-005",
+      "title": "seq trùng với event_id khác (máy khôi phục bản sao cũ): SEQ_REUSED + anomaly error",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-push-1",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          },
+          {
+            "op": "pushPending"
+          }
+        ]
+      },
+      "when": {
+        "op": "pushForged",
+        "args": {
+          "index": 1,
+          "eventId": "evt-forged-1"
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "appliedThroughSeq": 2,
+          "expectedNextSeq": 3,
+          "results": [
+            {
+              "eventId": "evt-forged-1",
+              "status": "rejected",
+              "reason": "SEQ_REUSED"
+            }
+          ]
+        },
+        "checks": [
+          {
+            "op": "anomalies",
+            "kind": "device_seq_reused",
+            "severity": "error",
+            "expect": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-006",
+      "title": "thiết bị bị thu hồi: đồng bộ tiếp theo -> DEVICE_NOT_AUTHORIZED",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-rev",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          },
+          {
+            "op": "revokeDevice",
+            "args": {
+              "deviceId": "dev-1"
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "sync",
+        "args": {}
+      },
+      "then": {
+        "ok": false,
+        "code": "DEVICE_NOT_AUTHORIZED"
+      }
+    },
+    {
+      "id": "sc-007",
+      "title": "đổi giá trên web khi quầy đang mất mạng: sau đồng bộ quầy nhận giá mới, đơn cũ giữ giá cũ",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "updateSellPrice",
+            "args": {
+              "productId": "$products.milk",
+              "sellPrice": 33000
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-price",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "sync",
+        "args": {}
+      },
+      "then": {
+        "ok": true,
+        "checks": [
+          {
+            "op": "sql",
+            "db": "pos",
+            "sql": "SELECT sell_price FROM products WHERE id = ?",
+            "params": [
+              "$products.milk"
+            ],
+            "first": true,
+            "expect": {
+              "sell_price": 33000
+            }
+          },
+          {
+            "op": "summary",
+            "expect": {
+              "revenue": 32000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-008",
+      "title": "giá vốn bình quân gia quyền: hai lần nhập 10.000@10k + 10.000@13k, bán hết -> cogs 230.000, lãi 70.000",
+      "verified_by": "hand",
+      "given": {
+        "cloud": [
+          {
+            "op": "createProduct",
+            "args": {
+              "sku": "DAU-1L",
+              "name": "Dầu ăn 1L",
+              "sellPrice": 15000
+            },
+            "as": "oil"
+          }
+        ],
+        "setup": [
+          {
+            "op": "postReceipt",
+            "args": {
+              "userId": "$users.stockkeeper",
+              "lines": [
+                {
+                  "productId": "$oil",
+                  "qtyMilli": 10000,
+                  "unitCost": 10000
+                }
+              ]
+            },
+            "expectError": "PERMISSION_REQUIRED"
+          },
+          {
+            "op": "postReceipt",
+            "args": {
+              "userId": "$users.stockkeeper",
+              "approver": {
+                "userId": "$users.manager",
+                "pin": "$pins.manager"
+              },
+              "lines": [
+                {
+                  "productId": "$oil",
+                  "qtyMilli": 10000,
+                  "unitCost": 10000
+                }
+              ]
+            },
+            "as": "r1"
+          },
+          {
+            "op": "postReceipt",
+            "args": {
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "productId": "$oil",
+                  "qtyMilli": 10000,
+                  "unitCost": 13000
+                }
+              ]
+            }
+          },
+          {
+            "op": "sync",
+            "args": {}
+          },
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-oil-1",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$oil",
+                  "qtyMilli": 5000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 75000,
+                  "tendered": 75000
+                }
+              ]
+            }
+          },
+          {
+            "op": "sync",
+            "args": {}
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-oil-2",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$oil",
+                  "qtyMilli": 15000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 225000,
+                  "tendered": 225000
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "sync",
+        "args": {}
+      },
+      "then": {
+        "ok": true,
+        "checks": [
+          {
+            "op": "value",
+            "ref": "$r1.total",
+            "expect": 100000
+          },
+          {
+            "op": "value",
+            "ref": "$r1.docNo",
+            "expect": "PN-Q1-261110-0001"
+          },
+          {
+            "op": "cloudStock",
+            "product": "$oil",
+            "expect": {
+              "qtyMilli": 0,
+              "value": 0,
+              "avgUnitCost": 13000
+            }
+          },
+          {
+            "op": "summary",
+            "expect": {
+              "revenue": 300000,
+              "cogs": 230000,
+              "grossProfit": 70000
+            }
+          },
+          {
+            "op": "posStock",
+            "product": "$oil",
+            "expect": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-009",
+      "title": "60 đơn ngẫu nhiên qua 2 quầy (LCG seed 7): đám mây và hai quầy khớp từng đồng, sổ cái liên tục",
+      "verified_by": "hand",
+      "given": {
+        "pos": [
+          {
+            "name": "a",
+            "deviceId": "dev-A",
+            "prefix": "Q1"
+          },
+          {
+            "name": "b",
+            "deviceId": "dev-B",
+            "prefix": "Q2"
+          }
+        ],
+        "setup": [
+          {
+            "op": "openShift",
+            "on": "a",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "openShift",
+            "on": "b",
+            "args": {
+              "cashierId": "$users.cashier2",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-0",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1864
+                },
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 2000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 104104,
+                  "tendered": 104104
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r0"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-1",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 55500,
+                  "tendered": 55500
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r1"
+          },
+          {
+            "op": "sync",
+            "args": {
+              "pos": "a"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-2",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 2000
+                },
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 89500,
+                  "tendered": 89500
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r2"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-3",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 1000,
+                  "tendered": 1000
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r3"
+          },
+          {
+            "op": "sql",
+            "as": "ol3",
+            "args": {
+              "db": "a",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r3.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "a",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-3",
+              "orderId": "$r3.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol3.id",
+                  "qtyMilli": "$ol3.qty_milli",
+                  "restock": false
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-4",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 794
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 851
+                },
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 60220,
+                  "tendered": 60220
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r4"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-5",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 17500,
+                  "tendered": 17500
+                }
+              ],
+              "orderDiscount": 1000,
+              "approver": {
+                "userId": "$users.manager",
+                "pin": "$pins.manager"
+              }
+            },
+            "on": "a",
+            "as": "r5"
+          },
+          {
+            "op": "sql",
+            "as": "ol5",
+            "args": {
+              "db": "a",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r5.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "a",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-5",
+              "orderId": "$r5.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol5.id",
+                  "qtyMilli": "$ol5.qty_milli",
+                  "restock": false
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-6",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 21500,
+                  "tendered": 21500
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r6"
+          },
+          {
+            "op": "sql",
+            "as": "ol6",
+            "args": {
+              "db": "b",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r6.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "b",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-6",
+              "orderId": "$r6.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol6.id",
+                  "qtyMilli": "$ol6.qty_milli",
+                  "restock": false
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-7",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 2000
+                },
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 40000,
+                  "tendered": 40000
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r7"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-8",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 3000
+                },
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 2000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 85500,
+                  "tendered": 85500
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r8"
+          },
+          {
+            "op": "sql",
+            "as": "ol8",
+            "args": {
+              "db": "b",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r8.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "b",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-8",
+              "orderId": "$r8.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol8.id",
+                  "qtyMilli": "$ol8.qty_milli",
+                  "restock": false
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-9",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 54500,
+                  "tendered": 54500
+                }
+              ],
+              "orderDiscount": 1000,
+              "approver": {
+                "userId": "$users.manager",
+                "pin": "$pins.manager"
+              }
+            },
+            "on": "a",
+            "as": "r9"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-10",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1632
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 59752,
+                  "tendered": 59752
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r10"
+          },
+          {
+            "op": "sql",
+            "as": "ol10",
+            "args": {
+              "db": "b",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r10.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "b",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-10",
+              "orderId": "$r10.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol10.id",
+                  "qtyMilli": "$ol10.qty_milli",
+                  "restock": true
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-11",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 2000
+                },
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 3000
+                },
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 175000,
+                  "tendered": 175000
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r11"
+          },
+          {
+            "op": "sql",
+            "as": "ol11",
+            "args": {
+              "db": "a",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r11.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "a",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-11",
+              "orderId": "$r11.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol11.id",
+                  "qtyMilli": "$ol11.qty_milli",
+                  "restock": false
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-12",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1325
+                },
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 2000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 111700,
+                  "tendered": 111700
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r12"
+          },
+          {
+            "op": "sql",
+            "as": "ol12",
+            "args": {
+              "db": "b",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r12.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "b",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-12",
+              "orderId": "$r12.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol12.id",
+                  "qtyMilli": "$ol12.qty_milli",
+                  "restock": true
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-13",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1577
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 75272,
+                  "tendered": 75272
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r13"
+          },
+          {
+            "op": "sql",
+            "as": "ol13",
+            "args": {
+              "db": "a",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r13.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "a",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-13",
+              "orderId": "$r13.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol13.id",
+                  "qtyMilli": "$ol13.qty_milli",
+                  "restock": true
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-14",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 3000
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1995
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 670
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 151440,
+                  "tendered": 151440
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r14"
+          },
+          {
+            "op": "sql",
+            "as": "ol14",
+            "args": {
+              "db": "b",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r14.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "b",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-14",
+              "orderId": "$r14.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol14.id",
+                  "qtyMilli": "$ol14.qty_milli",
+                  "restock": false
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "sync",
+            "args": {
+              "pos": "b"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-15",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 2000
+                },
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 92500,
+                  "tendered": 92500
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r15"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-16",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 2000
+                },
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 2000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 119500,
+                  "tendered": 119500
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r16"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-17",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 3000
+                },
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 6000,
+                  "tendered": 6000
+                }
+              ],
+              "orderDiscount": 1000,
+              "approver": {
+                "userId": "$users.manager",
+                "pin": "$pins.manager"
+              }
+            },
+            "on": "a",
+            "as": "r17"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-18",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 2000
+                },
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 151500,
+                  "tendered": 151500
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r18"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-19",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 2000
+                },
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 2000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 101000,
+                  "tendered": 101000
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r19"
+          },
+          {
+            "op": "voidOrder",
+            "on": "a",
+            "args": {
+              "orderId": "$r19.orderId",
+              "userId": "$users.manager",
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-20",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 3000
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 2019
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 200684,
+                  "tendered": 200684
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r20"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-21",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 2000
+                },
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 2000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 129000,
+                  "tendered": 129000
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r21"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-22",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 17500,
+                  "tendered": 17500
+                }
+              ],
+              "orderDiscount": 1000,
+              "approver": {
+                "userId": "$users.manager",
+                "pin": "$pins.manager"
+              }
+            },
+            "on": "b",
+            "as": "r22"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-23",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 2000
+                },
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1070
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 76520,
+                  "tendered": 76520
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r23"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-24",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 2000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 2000,
+                  "tendered": 2000
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r24"
+          },
+          {
+            "op": "sync",
+            "args": {
+              "pos": "b"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-25",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 19500,
+                  "tendered": 19500
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r25"
+          },
+          {
+            "op": "sync",
+            "args": {
+              "pos": "a"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-26",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 55500,
+                  "tendered": 55500
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r26"
+          },
+          {
+            "op": "voidOrder",
+            "on": "b",
+            "args": {
+              "orderId": "$r26.orderId",
+              "userId": "$users.manager",
+              "reason": "test"
+            }
+          },
+          {
+            "op": "sync",
+            "args": {
+              "pos": "b"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-27",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 2000
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1300
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 110800,
+                  "tendered": 110800
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r27"
+          },
+          {
+            "op": "voidOrder",
+            "on": "a",
+            "args": {
+              "orderId": "$r27.orderId",
+              "userId": "$users.manager",
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-28",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1079
+                },
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 3000
+                },
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 2000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 131344,
+                  "tendered": 131344
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r28"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-29",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 2000
+                },
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 2000
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1138
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 43968,
+                  "tendered": 43968
+                }
+              ],
+              "orderDiscount": 1000,
+              "approver": {
+                "userId": "$users.manager",
+                "pin": "$pins.manager"
+              }
+            },
+            "on": "a",
+            "as": "r29"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-30",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 2000
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 389
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1639
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 75008,
+                  "tendered": 75008
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r30"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-31",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 3000
+                },
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 6000,
+                  "tendered": 6000
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r31"
+          },
+          {
+            "op": "voidOrder",
+            "on": "a",
+            "args": {
+              "orderId": "$r31.orderId",
+              "userId": "$users.manager",
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-32",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 18500,
+                  "tendered": 18500
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r32"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-33",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1469
+                },
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 53884,
+                  "tendered": 53884
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r33"
+          },
+          {
+            "op": "sql",
+            "as": "ol33",
+            "args": {
+              "db": "a",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r33.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "a",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-33",
+              "orderId": "$r33.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol33.id",
+                  "qtyMilli": "$ol33.qty_milli",
+                  "restock": true
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-34",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1158
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1941
+                },
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 143564,
+                  "tendered": 143564
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r34"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-35",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 1000,
+                  "tendered": 1000
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r35"
+          },
+          {
+            "op": "sync",
+            "args": {
+              "pos": "a"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-36",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 2000,
+                  "tendered": 2000
+                }
+              ],
+              "orderDiscount": 1000,
+              "approver": {
+                "userId": "$users.manager",
+                "pin": "$pins.manager"
+              }
+            },
+            "on": "b",
+            "as": "r36"
+          },
+          {
+            "op": "sql",
+            "as": "ol36",
+            "args": {
+              "db": "b",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r36.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "b",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-36",
+              "orderId": "$r36.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol36.id",
+                  "qtyMilli": "$ol36.qty_milli",
+                  "restock": false
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-37",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 766
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1204
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 2206
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 149336,
+                  "tendered": 149336
+                }
+              ],
+              "orderDiscount": 1000,
+              "approver": {
+                "userId": "$users.manager",
+                "pin": "$pins.manager"
+              }
+            },
+            "on": "a",
+            "as": "r37"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-38",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 2000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 1000,
+                  "tendered": 1000
+                }
+              ],
+              "orderDiscount": 1000,
+              "approver": {
+                "userId": "$users.manager",
+                "pin": "$pins.manager"
+              }
+            },
+            "on": "b",
+            "as": "r38"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-39",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 1000,
+                  "tendered": 1000
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r39"
+          },
+          {
+            "op": "sql",
+            "as": "ol39",
+            "args": {
+              "db": "a",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r39.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "a",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-39",
+              "orderId": "$r39.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol39.id",
+                  "qtyMilli": "$ol39.qty_milli",
+                  "restock": true
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-40",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [],
+              "orderDiscount": 1000,
+              "approver": {
+                "userId": "$users.manager",
+                "pin": "$pins.manager"
+              }
+            },
+            "on": "b",
+            "as": "r40"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-41",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 2000
+                },
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 2000
+                },
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 69000,
+                  "tendered": 69000
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r41"
+          },
+          {
+            "op": "sync",
+            "args": {
+              "pos": "a"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-42",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 2088
+                },
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 107168,
+                  "tendered": 107168
+                }
+              ],
+              "orderDiscount": 1000,
+              "approver": {
+                "userId": "$users.manager",
+                "pin": "$pins.manager"
+              }
+            },
+            "on": "b",
+            "as": "r42"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-43",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 1000,
+                  "tendered": 1000
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r43"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-44",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 2000
+                },
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 23500,
+                  "tendered": 23500
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r44"
+          },
+          {
+            "op": "sql",
+            "as": "ol44",
+            "args": {
+              "db": "b",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r44.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "b",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-44",
+              "orderId": "$r44.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol44.id",
+                  "qtyMilli": "$ol44.qty_milli",
+                  "restock": false
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-45",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 55500,
+                  "tendered": 55500
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r45"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-46",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 18500,
+                  "tendered": 18500
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r46"
+          },
+          {
+            "op": "sync",
+            "args": {
+              "pos": "b"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-47",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 2000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 2000,
+                  "tendered": 2000
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r47"
+          },
+          {
+            "op": "sql",
+            "as": "ol47",
+            "args": {
+              "db": "a",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r47.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "a",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-47",
+              "orderId": "$r47.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol47.id",
+                  "qtyMilli": "$ol47.qty_milli",
+                  "restock": true
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "sync",
+            "args": {
+              "pos": "a"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-48",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 17500,
+                  "tendered": 17500
+                }
+              ],
+              "orderDiscount": 1000,
+              "approver": {
+                "userId": "$users.manager",
+                "pin": "$pins.manager"
+              }
+            },
+            "on": "b",
+            "as": "r48"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-49",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1328
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 2039
+                },
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 124212,
+                  "tendered": 124212
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r49"
+          },
+          {
+            "op": "voidOrder",
+            "on": "a",
+            "args": {
+              "orderId": "$r49.orderId",
+              "userId": "$users.manager",
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-50",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1750
+                },
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 190000,
+                  "tendered": 190000
+                }
+              ],
+              "orderDiscount": 1000,
+              "approver": {
+                "userId": "$users.manager",
+                "pin": "$pins.manager"
+              }
+            },
+            "on": "b",
+            "as": "r50"
+          },
+          {
+            "op": "sql",
+            "as": "ol50",
+            "args": {
+              "db": "b",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r50.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "b",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-50",
+              "orderId": "$r50.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol50.id",
+                  "qtyMilli": "$ol50.qty_milli",
+                  "restock": true
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-51",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 75000,
+                  "tendered": 75000
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r51"
+          },
+          {
+            "op": "sql",
+            "as": "ol51",
+            "args": {
+              "db": "a",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r51.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "a",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-51",
+              "orderId": "$r51.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol51.id",
+                  "qtyMilli": "$ol51.qty_milli",
+                  "restock": true
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-52",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 2000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 2000,
+                  "tendered": 2000
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r52"
+          },
+          {
+            "op": "voidOrder",
+            "on": "b",
+            "args": {
+              "orderId": "$r52.orderId",
+              "userId": "$users.manager",
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-53",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1303
+                },
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 64408,
+                  "tendered": 64408
+                }
+              ],
+              "orderDiscount": 1000,
+              "approver": {
+                "userId": "$users.manager",
+                "pin": "$pins.manager"
+              }
+            },
+            "on": "a",
+            "as": "r53"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-54",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1921
+                },
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 70156,
+                  "tendered": 70156
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r54"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-55",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1127
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 544
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 436
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 75852,
+                  "tendered": 75852
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r55"
+          },
+          {
+            "op": "sql",
+            "as": "ol55",
+            "args": {
+              "db": "a",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r55.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "a",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-55",
+              "orderId": "$r55.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol55.id",
+                  "qtyMilli": "$ol55.qty_milli",
+                  "restock": false
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-56",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 18500,
+                  "tendered": 18500
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r56"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-57",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bag",
+                  "qtyMilli": 1000
+                },
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 2000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 65000,
+                  "tendered": 65000
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r57"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-58",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 2000
+                },
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1554
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 92944,
+                  "tendered": 92944
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "b",
+            "as": "r58"
+          },
+          {
+            "op": "sql",
+            "as": "ol58",
+            "args": {
+              "db": "b",
+              "first": true,
+              "sql": "SELECT id, qty_milli FROM order_lines WHERE order_id = ? AND line_no = 1",
+              "params": [
+                "$r58.orderId"
+              ]
+            }
+          },
+          {
+            "op": "createReturn",
+            "on": "b",
+            "args": {
+              "clientTxnId": "txn-fuzz-ret-58",
+              "orderId": "$r58.orderId",
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "orderLineId": "$ol58.id",
+                  "qtyMilli": "$ol58.qty_milli",
+                  "restock": false
+                }
+              ],
+              "reason": "test"
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-fuzz-59",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.rice",
+                  "qtyMilli": 1896
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 68256,
+                  "tendered": 68256
+                }
+              ],
+              "orderDiscount": 0
+            },
+            "on": "a",
+            "as": "r59"
+          }
+        ]
+      },
+      "when": {
+        "op": "sync",
+        "args": {
+          "pos": "a"
+        }
+      },
+      "then": {
+        "ok": true,
+        "after": [
+          {
+            "op": "sync",
+            "args": {
+              "pos": "b"
+            }
+          },
+          {
+            "op": "sync",
+            "args": {
+              "pos": "a"
+            }
+          }
+        ],
+        "checks": [
+          {
+            "op": "reportConsistent",
+            "posA": "a",
+            "posB": "b",
+            "expect": true
+          },
+          {
+            "op": "stocksEqual",
+            "pos": "a",
+            "expect": true
+          },
+          {
+            "op": "stocksEqual",
+            "pos": "b",
+            "expect": true
+          },
+          {
+            "op": "auditChain",
+            "pos": "a",
+            "expect": {
+              "ok": true
+            }
+          },
+          {
+            "op": "auditChain",
+            "pos": "b",
+            "expect": {
+              "ok": true
+            }
+          },
+          {
+            "op": "count",
+            "db": "cloud",
+            "table": "orders",
+            "expect": 60
+          },
+          {
+            "op": "ledgerSum",
+            "expect": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-010",
+      "title": "kiểm kê trong lúc vẫn bán: delta theo tồn lúc đếm, đám mây khớp quầy, không cờ recomputed",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          },
+          {
+            "op": "startStocktake",
+            "args": {
+              "userId": "$users.stockkeeper"
+            },
+            "as": "st"
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          },
+          {
+            "op": "countStocktakeLine",
+            "args": {
+              "stocktakeId": "$st",
+              "productId": "$products.milk",
+              "countedQtyMilli": 15000,
+              "userId": "$users.stockkeeper"
+            }
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-st-1",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 2000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 64000,
+                  "tendered": 64000
+                }
+              ]
+            },
+            "as": "s1"
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "postStocktake",
+        "args": {
+          "stocktakeId": "$st",
+          "userId": "$users.manager"
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": [
+          {
+            "productId": "$products.milk",
+            "deltaMilli": -5000
+          }
+        ],
+        "after": [
+          {
+            "op": "sync",
+            "args": {}
+          }
+        ],
+        "checks": [
+          {
+            "op": "posStock",
+            "product": "$products.milk",
+            "expect": 13000
+          },
+          {
+            "op": "cloudStock",
+            "product": "$products.milk",
+            "expect": {
+              "qtyMilli": 13000
+            }
+          },
+          {
+            "op": "anomalies",
+            "kind": "stocktake_recomputed",
+            "expect": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-011",
+      "title": "chốt kiểm kê bởi thủ kho (không quyền) -> PERMISSION_DENIED",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          },
+          {
+            "op": "startStocktake",
+            "args": {
+              "userId": "$users.stockkeeper"
+            },
+            "as": "st"
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          },
+          {
+            "op": "countStocktakeLine",
+            "args": {
+              "stocktakeId": "$st",
+              "productId": "$products.milk",
+              "countedQtyMilli": 15000,
+              "userId": "$users.stockkeeper"
+            }
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "postStocktake",
+        "args": {
+          "stocktakeId": "$st",
+          "userId": "$users.stockkeeper"
+        }
+      },
+      "then": {
+        "ok": false,
+        "code": "PERMISSION_DENIED"
+      }
+    },
+    {
+      "id": "sc-012",
+      "title": "P1-4: đơn bán trên quầy B đến cloud SAU kiểm kê của quầy A -> bù stocktake_correction +1000, cờ late_event",
+      "verified_by": "hand",
+      "given": {
+        "pos": [
+          {
+            "name": "a",
+            "deviceId": "dev-A",
+            "prefix": "Q1"
+          },
+          {
+            "name": "b",
+            "deviceId": "dev-B",
+            "prefix": "Q2"
+          }
+        ],
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            },
+            "on": "a"
+          },
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier2",
+              "openingCash": 0
+            },
+            "on": "b"
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-late",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            },
+            "on": "b"
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          },
+          {
+            "op": "startStocktake",
+            "on": "a",
+            "args": {
+              "userId": "$users.stockkeeper"
+            },
+            "as": "st"
+          },
+          {
+            "op": "countStocktakeLine",
+            "on": "a",
+            "args": {
+              "stocktakeId": "$st",
+              "productId": "$products.milk",
+              "countedQtyMilli": 19000,
+              "userId": "$users.stockkeeper"
+            }
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "postStocktake",
+        "on": "a",
+        "args": {
+          "stocktakeId": "$st",
+          "userId": "$users.manager"
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": [
+          {
+            "productId": "$products.milk",
+            "deltaMilli": -1000
+          }
+        ],
+        "after": [
+          {
+            "op": "sync",
+            "args": {
+              "pos": "a"
+            }
+          },
+          {
+            "op": "sync",
+            "args": {
+              "pos": "b"
+            }
+          },
+          {
+            "op": "sync",
+            "args": {
+              "pos": "a"
+            }
+          }
+        ],
+        "checks": [
+          {
+            "op": "cloudStock",
+            "product": "$products.milk",
+            "expect": {
+              "qtyMilli": 19000
+            }
+          },
+          {
+            "op": "posStock",
+            "pos": "a",
+            "product": "$products.milk",
+            "expect": 19000
+          },
+          {
+            "op": "sql",
+            "db": "cloud",
+            "sql": "SELECT qty_delta_milli, ref_id FROM ledger WHERE kind = 'stocktake_correction'",
+            "expect": [
+              {
+                "qty_delta_milli": 1000,
+                "ref_id": "$st"
+              }
+            ]
+          },
+          {
+            "op": "anomalies",
+            "kind": "late_event_after_stocktake",
+            "severity": "warn",
+            "expect": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-013",
+      "title": "hai lần kiểm kê liên tiếp: lần hai tính trên tồn đã chỉnh, đơn đến muộn của B được bù đúng lần hai",
+      "verified_by": "hand",
+      "given": {
+        "pos": [
+          {
+            "name": "a",
+            "deviceId": "dev-A",
+            "prefix": "Q1"
+          },
+          {
+            "name": "b",
+            "deviceId": "dev-B",
+            "prefix": "Q2"
+          }
+        ],
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            },
+            "on": "a"
+          },
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier2",
+              "openingCash": 0
+            },
+            "on": "b"
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          },
+          {
+            "op": "startStocktake",
+            "on": "a",
+            "args": {
+              "userId": "$users.stockkeeper"
+            },
+            "as": "st1"
+          },
+          {
+            "op": "countStocktakeLine",
+            "on": "a",
+            "args": {
+              "stocktakeId": "$st1",
+              "productId": "$products.milk",
+              "countedQtyMilli": 19500,
+              "userId": "$users.stockkeeper"
+            }
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          },
+          {
+            "op": "postStocktake",
+            "on": "a",
+            "args": {
+              "stocktakeId": "$st1",
+              "userId": "$users.manager"
+            }
+          },
+          {
+            "op": "sync",
+            "args": {
+              "pos": "a"
+            }
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-milk",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            },
+            "on": "b"
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          },
+          {
+            "op": "startStocktake",
+            "on": "a",
+            "args": {
+              "userId": "$users.stockkeeper"
+            },
+            "as": "st2"
+          },
+          {
+            "op": "countStocktakeLine",
+            "on": "a",
+            "args": {
+              "stocktakeId": "$st2",
+              "productId": "$products.milk",
+              "countedQtyMilli": 18500,
+              "userId": "$users.stockkeeper"
+            }
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "postStocktake",
+        "on": "a",
+        "args": {
+          "stocktakeId": "$st2",
+          "userId": "$users.manager"
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": [
+          {
+            "productId": "$products.milk",
+            "deltaMilli": -1000
+          }
+        ],
+        "after": [
+          {
+            "op": "sync",
+            "args": {
+              "pos": "a"
+            }
+          },
+          {
+            "op": "sync",
+            "args": {
+              "pos": "b"
+            }
+          }
+        ],
+        "checks": [
+          {
+            "op": "cloudStock",
+            "product": "$products.milk",
+            "expect": {
+              "qtyMilli": 18500
+            }
+          },
+          {
+            "op": "posStock",
+            "pos": "a",
+            "product": "$products.milk",
+            "expect": 18500
+          },
+          {
+            "op": "sql",
+            "db": "cloud",
+            "sql": "SELECT qty_delta_milli, ref_id FROM ledger WHERE kind = 'stocktake_correction' ORDER BY id",
+            "expect": [
+              {
+                "qty_delta_milli": 1000,
+                "ref_id": "$st2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-014",
+      "title": "bán SAU khi đếm: không có dòng bù, tồn cloud = 19000 - 1000",
+      "verified_by": "hand",
+      "given": {
+        "pos": [
+          {
+            "name": "a",
+            "deviceId": "dev-A",
+            "prefix": "Q1"
+          },
+          {
+            "name": "b",
+            "deviceId": "dev-B",
+            "prefix": "Q2"
+          }
+        ],
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            },
+            "on": "a"
+          },
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier2",
+              "openingCash": 0
+            },
+            "on": "b"
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          },
+          {
+            "op": "startStocktake",
+            "on": "a",
+            "args": {
+              "userId": "$users.stockkeeper"
+            },
+            "as": "st"
+          },
+          {
+            "op": "countStocktakeLine",
+            "on": "a",
+            "args": {
+              "stocktakeId": "$st",
+              "productId": "$products.milk",
+              "countedQtyMilli": 19000,
+              "userId": "$users.stockkeeper"
+            }
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          },
+          {
+            "op": "postStocktake",
+            "on": "a",
+            "args": {
+              "stocktakeId": "$st",
+              "userId": "$users.manager"
+            }
+          },
+          {
+            "op": "sync",
+            "args": {
+              "pos": "a"
+            }
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-after",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            },
+            "on": "b"
+          }
+        ]
+      },
+      "when": {
+        "op": "sync",
+        "args": {
+          "pos": "b"
+        }
+      },
+      "then": {
+        "ok": true,
+        "checks": [
+          {
+            "op": "cloudStock",
+            "product": "$products.milk",
+            "expect": {
+              "qtyMilli": 18000
+            }
+          },
+          {
+            "op": "count",
+            "db": "cloud",
+            "table": "ledger",
+            "where": {
+              "kind": "stocktake_correction"
+            },
+            "expect": 0
+          },
+          {
+            "op": "anomalies",
+            "kind": "late_event_after_stocktake",
+            "expect": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-015",
+      "title": "đếm khi quầy B đã bán nhưng chưa sync: delta cloud khác pos -> stocktake_recomputed warn, tồn vẫn về 18000",
+      "verified_by": "hand",
+      "given": {
+        "pos": [
+          {
+            "name": "a",
+            "deviceId": "dev-A",
+            "prefix": "Q1"
+          },
+          {
+            "name": "b",
+            "deviceId": "dev-B",
+            "prefix": "Q2"
+          }
+        ],
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            },
+            "on": "a"
+          },
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier2",
+              "openingCash": 0
+            },
+            "on": "b"
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-recomp",
+              "cashierId": "$users.cashier2",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            },
+            "on": "b"
+          },
+          {
+            "op": "sync",
+            "args": {
+              "pos": "b"
+            }
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          },
+          {
+            "op": "startStocktake",
+            "on": "a",
+            "args": {
+              "userId": "$users.stockkeeper"
+            },
+            "as": "st"
+          },
+          {
+            "op": "countStocktakeLine",
+            "on": "a",
+            "args": {
+              "stocktakeId": "$st",
+              "productId": "$products.milk",
+              "countedQtyMilli": 18000,
+              "userId": "$users.stockkeeper"
+            }
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 60000
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "postStocktake",
+        "on": "a",
+        "args": {
+          "stocktakeId": "$st",
+          "userId": "$users.manager"
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": [
+          {
+            "productId": "$products.milk",
+            "deltaMilli": -2000
+          }
+        ],
+        "after": [
+          {
+            "op": "sync",
+            "args": {
+              "pos": "a"
+            }
+          }
+        ],
+        "checks": [
+          {
+            "op": "cloudStock",
+            "product": "$products.milk",
+            "expect": {
+              "qtyMilli": 18000
+            }
+          },
+          {
+            "op": "anomalies",
+            "kind": "stocktake_recomputed",
+            "severity": "warn",
+            "expect": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-016",
+      "title": "QR chưa xác minh: bán với intent mới tạo -> PAYMENT_NOT_VERIFIED",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "createPaymentIntent",
+            "args": {
+              "clientTxnId": "txn-qr-1",
+              "amount": 64000
+            },
+            "as": "it"
+          },
+          {
+            "op": "recordIntent",
+            "args": "$it"
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-qr-1",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 2000
+            }
+          ],
+          "payments": [
+            {
+              "method": "transfer_qr",
+              "amount": 64000,
+              "intentId": "$it.id"
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": false,
+        "code": "PAYMENT_NOT_VERIFIED"
+      }
+    },
+    {
+      "id": "sc-017",
+      "title": "webhook sai khóa ký -> BAD_SIGNATURE, intent vẫn created",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "createPaymentIntent",
+            "args": {
+              "clientTxnId": "txn-qr-2",
+              "amount": 64000
+            },
+            "as": "it"
+          }
+        ]
+      },
+      "when": {
+        "op": "payosWebhook",
+        "args": {
+          "data": {
+            "orderCode": "$it.orderCode",
+            "amount": 64000,
+            "description": "TT $it.orderCode",
+            "accountNumber": "0123456789",
+            "reference": "FT$it.orderCode",
+            "transactionDateTime": "2026-11-10 09:15:00",
+            "currency": "VND",
+            "paymentLinkId": "pl_1",
+            "code": "00",
+            "desc": "Thành công",
+            "counterAccountBankId": "",
+            "counterAccountBankName": "",
+            "counterAccountName": "",
+            "counterAccountNumber": "",
+            "virtualAccountName": "",
+            "virtualAccountNumber": ""
+          },
+          "signKey": "sai-khoa"
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "ok": false,
+          "result": "BAD_SIGNATURE"
+        },
+        "checks": [
+          {
+            "op": "sql",
+            "db": "cloud",
+            "sql": "SELECT status FROM payment_intents WHERE id = ?",
+            "params": [
+              "$it.id"
+            ],
+            "scalar": true,
+            "expect": "created"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-018",
+      "title": "webhook số tiền sai (chữ ký hợp lệ) -> AMOUNT_MISMATCH, intent vẫn created",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "createPaymentIntent",
+            "args": {
+              "clientTxnId": "txn-qr-3",
+              "amount": 64000
+            },
+            "as": "it"
+          }
+        ]
+      },
+      "when": {
+        "op": "payosWebhook",
+        "args": {
+          "data": {
+            "orderCode": "$it.orderCode",
+            "amount": 6400,
+            "description": "TT $it.orderCode",
+            "accountNumber": "0123456789",
+            "reference": "FT$it.orderCode",
+            "transactionDateTime": "2026-11-10 09:15:00",
+            "currency": "VND",
+            "paymentLinkId": "pl_1",
+            "code": "00",
+            "desc": "Thành công",
+            "counterAccountBankId": "",
+            "counterAccountBankName": "",
+            "counterAccountName": "",
+            "counterAccountNumber": "",
+            "virtualAccountName": "",
+            "virtualAccountNumber": ""
+          }
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "ok": true,
+          "result": "AMOUNT_MISMATCH"
+        },
+        "checks": [
+          {
+            "op": "sql",
+            "db": "cloud",
+            "sql": "SELECT status FROM payment_intents WHERE id = ?",
+            "params": [
+              "$it.id"
+            ],
+            "scalar": true,
+            "expect": "created"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-019",
+      "title": "webhook đúng: VERIFIED rồi gọi lại -> DUPLICATE, intent paid_verified kèm provider_ref",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "createPaymentIntent",
+            "args": {
+              "clientTxnId": "txn-qr-4",
+              "amount": 64000
+            },
+            "as": "it"
+          },
+          {
+            "op": "payosWebhook",
+            "args": {
+              "data": {
+                "orderCode": "$it.orderCode",
+                "amount": 64000,
+                "description": "TT $it.orderCode",
+                "accountNumber": "0123456789",
+                "reference": "FT$it.orderCode",
+                "transactionDateTime": "2026-11-10 09:15:00",
+                "currency": "VND",
+                "paymentLinkId": "pl_1",
+                "code": "00",
+                "desc": "Thành công",
+                "counterAccountBankId": "",
+                "counterAccountBankName": "",
+                "counterAccountName": "",
+                "counterAccountNumber": "",
+                "virtualAccountName": "",
+                "virtualAccountNumber": ""
+              }
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "payosWebhook",
+        "args": {
+          "data": {
+            "orderCode": "$it.orderCode",
+            "amount": 64000,
+            "description": "TT $it.orderCode",
+            "accountNumber": "0123456789",
+            "reference": "FT$it.orderCode",
+            "transactionDateTime": "2026-11-10 09:15:00",
+            "currency": "VND",
+            "paymentLinkId": "pl_1",
+            "code": "00",
+            "desc": "Thành công",
+            "counterAccountBankId": "",
+            "counterAccountBankName": "",
+            "counterAccountName": "",
+            "counterAccountNumber": "",
+            "virtualAccountName": "",
+            "virtualAccountNumber": ""
+          }
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "ok": true,
+          "result": "DUPLICATE"
+        },
+        "checks": [
+          {
+            "op": "sql",
+            "db": "cloud",
+            "sql": "SELECT status, provider_ref FROM payment_intents WHERE id = ?",
+            "params": [
+              "$it.id"
+            ],
+            "first": true,
+            "expect": {
+              "status": "paid_verified",
+              "provider_ref": "FT$it.orderCode"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-020",
+      "title": "bán bằng QR đã verified: payment ghi provider_verified + provider_ref, tổng đơn đúng",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "createPaymentIntent",
+            "args": {
+              "clientTxnId": "txn-qr-5",
+              "amount": 64000
+            },
+            "as": "it"
+          },
+          {
+            "op": "payosWebhook",
+            "args": {
+              "data": {
+                "orderCode": "$it.orderCode",
+                "amount": 64000,
+                "description": "TT $it.orderCode",
+                "accountNumber": "0123456789",
+                "reference": "FT$it.orderCode",
+                "transactionDateTime": "2026-11-10 09:15:00",
+                "currency": "VND",
+                "paymentLinkId": "pl_1",
+                "code": "00",
+                "desc": "Thành công",
+                "counterAccountBankId": "",
+                "counterAccountBankName": "",
+                "counterAccountName": "",
+                "counterAccountNumber": "",
+                "virtualAccountName": "",
+                "virtualAccountNumber": ""
+              }
+            }
+          },
+          {
+            "op": "getIntent",
+            "args": {
+              "id": "$it.id"
+            },
+            "as": "itv"
+          },
+          {
+            "op": "recordIntent",
+            "args": "$itv"
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-qr-5",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 2000
+            }
+          ],
+          "payments": [
+            {
+              "method": "transfer_qr",
+              "amount": 64000,
+              "intentId": "$it.id"
+            }
+          ]
+        },
+        "as": "sale"
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "total": 64000,
+          "docNo": "HD-Q1-261110-0001"
+        },
+        "checks": [
+          {
+            "op": "sql",
+            "db": "pos",
+            "sql": "SELECT verification, provider_ref FROM payments WHERE order_id = ?",
+            "params": [
+              "$sale.orderId"
+            ],
+            "first": true,
+            "expect": {
+              "verification": "provider_verified",
+              "provider_ref": "FT$it.orderCode"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-021",
+      "title": "tầng CSDL: provider_verified sai giỏ -> PAYMENT_NOT_VERIFIED; manager_attested bởi thu ngân -> PERMISSION_REQUIRED",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "verifiedIntent",
+            "args": {
+              "clientTxnId": "txn-qr-a",
+              "amount": 32000
+            },
+            "as": "itA"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-qr-a",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "transfer_qr",
+                  "amount": 32000,
+                  "intentId": "$itA.id"
+                }
+              ]
+            },
+            "as": "sA"
+          },
+          {
+            "op": "verifiedIntent",
+            "args": {
+              "clientTxnId": "txn-qr-b",
+              "amount": 18500
+            },
+            "as": "itB"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-qr-c",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 18500,
+                  "tendered": 18500
+                }
+              ]
+            },
+            "as": "sC"
+          }
+        ]
+      },
+      "when": {
+        "op": "execSqlBatch",
+        "args": {
+          "db": "pos",
+          "sqls": [
+            {
+              "sql": "INSERT INTO payments (id, order_id, method, amount, verification, intent_id, created_at) VALUES ('pay-x', ?, 'transfer_qr', 32000, 'provider_verified', ?, 'now')",
+              "params": [
+                "$sA.orderId",
+                "$itB.id"
+              ],
+              "expectError": "PAYMENT_NOT_VERIFIED"
+            },
+            {
+              "sql": "INSERT INTO payments (id, order_id, method, amount, verification, attested_by, created_at) VALUES ('pay-y', ?, 'transfer_manual', 18500, 'manager_attested', ?, 'now')",
+              "params": [
+                "$sC.orderId",
+                "$users.cashier"
+              ],
+              "expectError": "PERMISSION_REQUIRED"
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "total": 2,
+          "passed": 2
+        }
+      }
+    },
+    {
+      "id": "sc-022",
+      "title": "CK tay không người duyệt -> PERMISSION_DENIED",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-man-1",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.bread",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "transfer_manual",
+              "amount": 18500,
+              "attestedBy": {
+                "userId": "$users.cashier2",
+                "pin": "$pins.cashier2"
+              }
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": false,
+        "code": "PERMISSION_DENIED"
+      }
+    },
+    {
+      "id": "sc-023",
+      "title": "CK tay có quản lý xác nhận -> payment_status paid_manual; sau sync cloud gắn cờ manual_transfer_unverified",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-man-2",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "transfer_manual",
+                  "amount": 18500,
+                  "attestedBy": {
+                    "userId": "$users.manager",
+                    "pin": "$pins.manager"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "sync",
+        "args": {}
+      },
+      "then": {
+        "ok": true,
+        "checks": [
+          {
+            "op": "sql",
+            "db": "pos",
+            "sql": "SELECT payment_status FROM orders LIMIT 1",
+            "scalar": true,
+            "expect": "paid_manual"
+          },
+          {
+            "op": "anomalies",
+            "kind": "manual_transfer_unverified",
+            "severity": "warn",
+            "expect": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-024",
+      "title": "đối soát: intent đã verified nhưng không gắn đơn nào -> trả về orphan + cờ payment_without_order",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "createPaymentIntent",
+            "args": {
+              "clientTxnId": "txn-orphan",
+              "amount": 18500
+            },
+            "as": "it"
+          },
+          {
+            "op": "payosWebhook",
+            "args": {
+              "data": {
+                "orderCode": "$it.orderCode",
+                "amount": 18500,
+                "description": "TT $it.orderCode",
+                "accountNumber": "0123456789",
+                "reference": "FT$it.orderCode",
+                "transactionDateTime": "2026-11-10 09:15:00",
+                "currency": "VND",
+                "paymentLinkId": "pl_1",
+                "code": "00",
+                "desc": "Thành công",
+                "counterAccountBankId": "",
+                "counterAccountBankName": "",
+                "counterAccountName": "",
+                "counterAccountNumber": "",
+                "virtualAccountName": "",
+                "virtualAccountNumber": ""
+              }
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "reconcilePayments"
+      },
+      "then": {
+        "ok": true,
+        "result": [
+          {
+            "amount": 18500
+          }
+        ],
+        "checks": [
+          {
+            "op": "anomalies",
+            "kind": "payment_without_order",
+            "severity": "warn",
+            "expect": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-025",
+      "title": "sửa lén nhật ký kiểm toán: verifyAuditChain báo brokenAtSeq=2",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-at-1",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-at-2",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "tamperAudit",
+        "args": {
+          "seq": 2,
+          "details": "{\"total\":1}"
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "ok": false,
+          "brokenAtSeq": 2
+        },
+        "checks": [
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "audit_log",
+            "expect": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "sc-026",
+      "title": "phiếu nhập hàng bất biến: UPDATE purchase_receipt_lines -> IMMUTABLE",
+      "verified_by": "hand",
+      "given": {
+        "cloud": [
+          {
+            "op": "createProduct",
+            "args": {
+              "sku": "GAO-X15",
+              "name": "Gạo X15",
+              "sellPrice": 32000
+            },
+            "as": "oil2"
+          }
+        ],
+        "setup": [
+          {
+            "op": "postReceipt",
+            "args": {
+              "userId": "$users.manager",
+              "lines": [
+                {
+                  "productId": "$oil2",
+                  "qtyMilli": 5000,
+                  "unitCost": 28000
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "execSqlBatch",
+        "args": {
+          "db": "pos",
+          "sqls": [
+            {
+              "sql": "UPDATE purchase_receipt_lines SET qty_milli = 1",
+              "expectError": "IMMUTABLE"
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "total": 1,
+          "passed": 1
+        }
+      }
+    }
+  ]
+}

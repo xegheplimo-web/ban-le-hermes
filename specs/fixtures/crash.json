@@ -1,0 +1,395 @@
+{
+  "group": "crash",
+  "source": "reference-impl/test/crash.test.ts",
+  "generated_by": "tools/export-fixtures.mjs",
+  "cases": [
+    {
+      "id": "crash-001",
+      "title": "mở lại sau khi bán: chứng từ còn nguyên, hàng chờ đồng bộ đầy đủ, chuỗi audit liền mạch",
+      "verified_by": "impl",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-cr-1",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            },
+            "as": "s"
+          }
+        ]
+      },
+      "when": {
+        "op": "reopen"
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "reopened": "pos",
+          "deviceId": "dev-1"
+        },
+        "checks": [
+          {
+            "op": "integrity",
+            "db": "pos",
+            "expect": "ok"
+          },
+          {
+            "op": "sql",
+            "db": "pos",
+            "sql": "SELECT doc_no FROM orders WHERE id = ?",
+            "params": [
+              "$s.orderId"
+            ],
+            "first": true,
+            "expect": {
+              "doc_no": "HD-Q1-261110-0001"
+            }
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "orders",
+            "expect": 1
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "outbox",
+            "expect": 2
+          },
+          {
+            "op": "posStock",
+            "product": "$products.milk",
+            "expect": 19000
+          },
+          {
+            "op": "pendingEvents",
+            "expect": 2
+          },
+          {
+            "op": "outboxSeq",
+            "expect": true
+          },
+          {
+            "op": "auditChain",
+            "expect": {
+              "ok": true
+            }
+          },
+          {
+            "op": "ledgerSum",
+            "expect": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "crash-002",
+      "title": "mất điện giữa commit rồi mở lại + thử lại cùng mã: đơn thành công đúng 1 lần, số chứng từ không nhảy",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-cr-2",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            },
+            "expectError": "INJECTED_FAILURE",
+            "failAt": "after_movements"
+          },
+          {
+            "op": "reopen"
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-cr-2",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 32000,
+              "tendered": 32000
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "docNo": "HD-Q1-261110-0001",
+          "total": 32000,
+          "duplicate": false
+        },
+        "checks": [
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "orders",
+            "expect": 1
+          },
+          {
+            "op": "posStock",
+            "product": "$products.milk",
+            "expect": 19000
+          }
+        ]
+      }
+    },
+    {
+      "id": "crash-003",
+      "title": "ba đơn rồi mở lại: đủ 3 đơn, hàng chờ đồng bộ đủ, tồn trừ đúng",
+      "verified_by": "impl",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-cr-3",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-cr-4",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-cr-5",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "reopen"
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "reopened": "pos",
+          "deviceId": "dev-1"
+        },
+        "checks": [
+          {
+            "op": "integrity",
+            "db": "pos",
+            "expect": "ok"
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "orders",
+            "expect": 3
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "outbox",
+            "expect": 4
+          },
+          {
+            "op": "posStock",
+            "product": "$products.milk",
+            "expect": 17000
+          },
+          {
+            "op": "pendingEvents",
+            "expect": 4
+          },
+          {
+            "op": "outboxSeq",
+            "expect": true
+          },
+          {
+            "op": "auditChain",
+            "expect": {
+              "ok": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "crash-004",
+      "title": "số chứng từ tiếp tục tăng sau khi mở lại (không cấp lại số cũ)",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-cr-6",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            },
+            "as": "s1"
+          },
+          {
+            "op": "reopen"
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-cr-7",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 32000,
+              "tendered": 32000
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "docNo": "HD-Q1-261110-0002",
+          "total": 32000,
+          "duplicate": false
+        },
+        "checks": [
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "orders",
+            "expect": 2
+          },
+          {
+            "op": "posStock",
+            "product": "$products.milk",
+            "expect": 18000
+          }
+        ]
+      }
+    }
+  ]
+}

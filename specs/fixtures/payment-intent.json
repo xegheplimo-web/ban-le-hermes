@@ -1,0 +1,432 @@
+{
+  "group": "payment-intent",
+  "source": "reference-impl/test/payment-intent.test.ts",
+  "generated_by": "tools/export-fixtures.mjs",
+  "cases": [
+    {
+      "id": "pi-001",
+      "title": "P0-1: intent đã dùng không trả được cho đơn thứ hai -> PAYMENT_INTENT_USED",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "verifiedIntent",
+            "args": {
+              "clientTxnId": "txn-pi-a",
+              "amount": 32000
+            },
+            "as": "intent"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-pi-a",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "transfer_qr",
+                  "amount": 32000,
+                  "intentId": "$intent.id"
+                }
+              ]
+            },
+            "as": "s1"
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-pi-b",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "transfer_qr",
+              "amount": 32000,
+              "intentId": "$intent.id"
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": false,
+        "code": "PAYMENT_INTENT_USED",
+        "checks": [
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "orders",
+            "expect": 1
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "payments",
+            "where": {
+              "intent_id": "$intent.id"
+            },
+            "expect": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "pi-002",
+      "title": "P0-1: intent thuộc giỏ khác -> PAYMENT_INTENT_MISMATCH, không ghi gì",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "verifiedIntent",
+            "args": {
+              "clientTxnId": "txn-other",
+              "amount": 32000
+            },
+            "as": "intent"
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-pi-x",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "transfer_qr",
+              "amount": 32000,
+              "intentId": "$intent.id"
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": false,
+        "code": "PAYMENT_INTENT_MISMATCH",
+        "checks": [
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "orders",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "payments",
+            "expect": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "pi-003",
+      "title": "P0-1: hai kết nối CSDL cùng intent — chỉ một đơn được chấp nhận",
+      "verified_by": "hand",
+      "given": {
+        "pos": [
+          {
+            "name": "a",
+            "deviceId": "dev-1",
+            "prefix": "Q1"
+          },
+          {
+            "name": "b",
+            "deviceId": "dev-1",
+            "prefix": "Q1",
+            "sameFileAs": "a"
+          }
+        ],
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            },
+            "on": "a"
+          },
+          {
+            "op": "verifiedIntent",
+            "args": {
+              "clientTxnId": "txn-pi-a",
+              "amount": 32000
+            },
+            "on": "a",
+            "as": "intent"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-pi-a",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "transfer_qr",
+                  "amount": 32000,
+                  "intentId": "$intent.id"
+                }
+              ]
+            },
+            "on": "a",
+            "as": "s1"
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-pi-b",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "transfer_qr",
+              "amount": 32000,
+              "intentId": "$intent.id"
+            }
+          ]
+        },
+        "on": "b"
+      },
+      "then": {
+        "ok": false,
+        "code": "PAYMENT_INTENT_USED",
+        "checks": [
+          {
+            "op": "count",
+            "db": "a",
+            "table": "orders",
+            "expect": 1
+          },
+          {
+            "op": "count",
+            "db": "a",
+            "table": "payments",
+            "where": {
+              "intent_id": "$intent.id"
+            },
+            "expect": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "pi-004",
+      "title": "P0-1: tầng CSDL chặn intent đã dùng / sai giỏ (UNIQUE index + trigger)",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "verifiedIntent",
+            "args": {
+              "clientTxnId": "txn-pi-a",
+              "amount": 32000
+            },
+            "as": "intent"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-pi-a",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "transfer_qr",
+                  "amount": 32000,
+                  "intentId": "$intent.id"
+                }
+              ]
+            },
+            "as": "s1"
+          },
+          {
+            "op": "verifiedIntent",
+            "args": {
+              "clientTxnId": "txn-pi-c",
+              "amount": 18500
+            },
+            "as": "intent2"
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-pi-b2",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 18500,
+                  "tendered": 18500
+                }
+              ]
+            },
+            "as": "s2"
+          }
+        ]
+      },
+      "when": {
+        "op": "execSqlBatch",
+        "args": {
+          "db": "pos",
+          "sqls": [
+            {
+              "sql": "INSERT INTO payments (id, order_id, method, amount, verification, intent_id, created_at) VALUES ('pay-x', ?, 'transfer_qr', 32000, 'provider_verified', ?, 'now')",
+              "params": [
+                "$s1.orderId",
+                "$intent.id"
+              ],
+              "expectError": "UNIQUE"
+            },
+            {
+              "sql": "INSERT INTO payments (id, order_id, method, amount, verification, intent_id, created_at) VALUES ('pay-y', ?, 'transfer_qr', 32000, 'provider_verified', ?, 'now')",
+              "params": [
+                "$s2.orderId",
+                "$intent.id"
+              ],
+              "expectError": "UNIQUE"
+            },
+            {
+              "sql": "INSERT INTO payments (id, order_id, method, amount, verification, intent_id, created_at) VALUES ('pay-z', ?, 'transfer_qr', 18500, 'provider_verified', ?, 'now')",
+              "params": [
+                "$s2.orderId",
+                "$intent2.id"
+              ],
+              "expectError": "PAYMENT_NOT_VERIFIED"
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "total": 3,
+          "passed": 3
+        }
+      }
+    },
+    {
+      "id": "pi-005",
+      "title": "P0-1: cùng một intent xuất hiện hai lần trong một đơn -> PAYMENT_INTENT_USED",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "verifiedIntent",
+            "args": {
+              "clientTxnId": "txn-pi-a",
+              "amount": 32000
+            },
+            "as": "intent"
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-pi-a",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 2000
+            }
+          ],
+          "payments": [
+            {
+              "method": "transfer_qr",
+              "amount": 32000,
+              "intentId": "$intent.id"
+            },
+            {
+              "method": "transfer_qr",
+              "amount": 32000,
+              "intentId": "$intent.id"
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": false,
+        "code": "PAYMENT_INTENT_USED",
+        "checks": [
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "orders",
+            "expect": 0
+          }
+        ]
+      }
+    }
+  ]
+}

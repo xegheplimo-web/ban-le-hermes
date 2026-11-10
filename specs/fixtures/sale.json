@@ -1,0 +1,1770 @@
+{
+  "group": "sale",
+  "source": "reference-impl/test/sale.test.ts",
+  "generated_by": "tools/export-fixtures.mjs",
+  "cases": [
+    {
+      "id": "sale-001",
+      "title": "bán 3 món (1 món cân, 1 món không quản lý tồn): chứng từ, tiền thối, sổ kho, outbox, in bill",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 500000
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-sale-001",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 2000
+            },
+            {
+              "productId": "$products.rice",
+              "qtyMilli": 1250
+            },
+            {
+              "productId": "$products.bag",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 110000,
+              "tendered": 200000
+            }
+          ]
+        },
+        "as": "sale"
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "docNo": "HD-Q1-261110-0001",
+          "total": 110000,
+          "changeDue": 90000,
+          "duplicate": false
+        },
+        "checks": [
+          {
+            "op": "posStock",
+            "product": "$products.milk",
+            "expect": 18000
+          },
+          {
+            "op": "posStock",
+            "product": "$products.rice",
+            "expect": 48750
+          },
+          {
+            "op": "posStock",
+            "product": "$products.bag",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "orders",
+            "expect": 1
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "order_lines",
+            "expect": 3
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "payments",
+            "expect": 1
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "stock_movements",
+            "expect": 2
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "outbox",
+            "where": {
+              "event_type": "order.completed"
+            },
+            "expect": 1
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "print_jobs",
+            "expect": 1
+          },
+          {
+            "op": "auditChain",
+            "expect": {
+              "ok": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sale-002",
+      "title": "chống trùng: gửi lại cùng lệnh trả về đơn cũ, không tạo đơn thứ hai",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-dup-1",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            },
+            "as": "s1"
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-dup-1",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 32000,
+              "tendered": 32000
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "orderId": "$s1.orderId",
+          "docNo": "$s1.docNo",
+          "total": 32000,
+          "changeDue": 0,
+          "duplicate": true
+        },
+        "checks": [
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "orders",
+            "expect": 1
+          },
+          {
+            "op": "posStock",
+            "product": "$products.milk",
+            "expect": 19000
+          }
+        ]
+      }
+    },
+    {
+      "id": "sale-003",
+      "title": "cùng clientTxnId nhưng nội dung khác -> IDEMPOTENCY_CONFLICT",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-tamper",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            },
+            "as": "s1"
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-tamper",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 2000
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 64000,
+              "tendered": 64000
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": false,
+        "code": "IDEMPOTENCY_CONFLICT",
+        "checks": [
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "orders",
+            "expect": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "sale-004",
+      "title": "nguyên tử: lỗi giữa chừng (after_outbox) không để lại dấu vết",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-fail",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 32000,
+              "tendered": 32000
+            }
+          ]
+        },
+        "failAt": "after_outbox"
+      },
+      "then": {
+        "ok": false,
+        "code": "INJECTED_FAILURE",
+        "checks": [
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "orders",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "order_lines",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "payments",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "stock_movements",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "outbox",
+            "expect": 1
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "audit_log",
+            "expect": 1
+          },
+          {
+            "op": "posStock",
+            "product": "$products.milk",
+            "expect": 20000
+          }
+        ]
+      }
+    },
+    {
+      "id": "sale-005",
+      "title": "nguyên tử: lỗi giữa chừng (after_order) không để lại dấu vết",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-fail",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 32000,
+              "tendered": 32000
+            }
+          ]
+        },
+        "failAt": "after_order"
+      },
+      "then": {
+        "ok": false,
+        "code": "INJECTED_FAILURE",
+        "checks": [
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "orders",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "order_lines",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "payments",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "stock_movements",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "outbox",
+            "expect": 1
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "audit_log",
+            "expect": 1
+          },
+          {
+            "op": "posStock",
+            "product": "$products.milk",
+            "expect": 20000
+          }
+        ]
+      }
+    },
+    {
+      "id": "sale-006",
+      "title": "nguyên tử: lỗi giữa chừng (after_lines) không để lại dấu vết",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-fail",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 32000,
+              "tendered": 32000
+            }
+          ]
+        },
+        "failAt": "after_lines"
+      },
+      "then": {
+        "ok": false,
+        "code": "INJECTED_FAILURE",
+        "checks": [
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "orders",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "order_lines",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "payments",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "stock_movements",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "outbox",
+            "expect": 1
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "audit_log",
+            "expect": 1
+          },
+          {
+            "op": "posStock",
+            "product": "$products.milk",
+            "expect": 20000
+          }
+        ]
+      }
+    },
+    {
+      "id": "sale-007",
+      "title": "nguyên tử: lỗi giữa chừng (after_payments) không để lại dấu vết",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-fail",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 32000,
+              "tendered": 32000
+            }
+          ]
+        },
+        "failAt": "after_payments"
+      },
+      "then": {
+        "ok": false,
+        "code": "INJECTED_FAILURE",
+        "checks": [
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "orders",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "order_lines",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "payments",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "stock_movements",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "outbox",
+            "expect": 1
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "audit_log",
+            "expect": 1
+          },
+          {
+            "op": "posStock",
+            "product": "$products.milk",
+            "expect": 20000
+          }
+        ]
+      }
+    },
+    {
+      "id": "sale-008",
+      "title": "nguyên tử: lỗi giữa chừng (after_movements) không để lại dấu vết",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-fail",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 32000,
+              "tendered": 32000
+            }
+          ]
+        },
+        "failAt": "after_movements"
+      },
+      "then": {
+        "ok": false,
+        "code": "INJECTED_FAILURE",
+        "checks": [
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "orders",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "order_lines",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "payments",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "stock_movements",
+            "expect": 0
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "outbox",
+            "expect": 1
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "audit_log",
+            "expect": 1
+          },
+          {
+            "op": "posStock",
+            "product": "$products.milk",
+            "expect": 20000
+          }
+        ]
+      }
+    },
+    {
+      "id": "sale-009",
+      "title": "thử lại cùng mã sau lỗi giữa chừng: thành công, số chứng từ không nhảy",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-retry",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            },
+            "expectError": "INJECTED_FAILURE",
+            "failAt": "after_movements"
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-retry",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 32000,
+              "tendered": 32000
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "docNo": "HD-Q1-261110-0001",
+          "total": 32000,
+          "changeDue": 0,
+          "duplicate": false
+        },
+        "checks": [
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "orders",
+            "expect": 1
+          },
+          {
+            "op": "posStock",
+            "product": "$products.milk",
+            "expect": 19000
+          }
+        ]
+      }
+    },
+    {
+      "id": "sale-010",
+      "title": "đóng/mở lại ứng dụng: đơn đã báo thành công còn nguyên, chờ đồng bộ; từ chối CSDL của máy khác",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-persist",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.bread",
+                  "qtyMilli": 3000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 55500,
+                  "tendered": 55500
+                }
+              ]
+            },
+            "as": "s"
+          }
+        ]
+      },
+      "when": {
+        "op": "reopen"
+      },
+      "then": {
+        "ok": true,
+        "checks": [
+          {
+            "op": "sql",
+            "db": "pos",
+            "sql": "SELECT doc_no FROM orders WHERE id = ?",
+            "params": [
+              "$s.orderId"
+            ],
+            "first": true,
+            "expect": {
+              "doc_no": "$s.docNo"
+            }
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "outbox",
+            "where": {
+              "event_type": "order.completed"
+            },
+            "expect": 1
+          },
+          {
+            "op": "posOpenError",
+            "pos": "pos",
+            "deviceId": "dev-X",
+            "prefix": "Q9",
+            "expect": "DEVICE_MISMATCH"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sale-011",
+      "title": "bất biến: UPDATE/DELETE trên chứng từ, dòng, thanh toán, sổ kho, nhật ký, outbox đều bị CSDL chặn",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-immut",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 32000,
+                  "tendered": 32000
+                }
+              ]
+            },
+            "as": "s"
+          }
+        ]
+      },
+      "when": {
+        "op": "execSqlBatch",
+        "args": {
+          "db": "pos",
+          "sqls": [
+            {
+              "sql": "UPDATE orders SET total = 1 WHERE id = '$s.orderId'",
+              "expectError": "IMMUTABLE"
+            },
+            {
+              "sql": "DELETE FROM orders WHERE id = '$s.orderId'",
+              "expectError": "IMMUTABLE"
+            },
+            {
+              "sql": "UPDATE order_lines SET qty_milli = 1",
+              "expectError": "IMMUTABLE"
+            },
+            {
+              "sql": "DELETE FROM payments",
+              "expectError": "IMMUTABLE"
+            },
+            {
+              "sql": "UPDATE stock_movements SET qty_delta_milli = 5",
+              "expectError": "IMMUTABLE"
+            },
+            {
+              "sql": "DELETE FROM audit_log",
+              "expectError": "IMMUTABLE"
+            },
+            {
+              "sql": "UPDATE outbox SET payload = '{}'",
+              "expectError": "IMMUTABLE"
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "total": 7,
+          "passed": 7
+        }
+      }
+    },
+    {
+      "id": "sale-012",
+      "title": "giảm giá trong hạn mức: phân bổ khớp từng đồng (Σalloc=3000, Σnet=59488)",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-disc-ok",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            },
+            {
+              "productId": "$products.bread",
+              "qtyMilli": 1000
+            },
+            {
+              "productId": "$products.rice",
+              "qtyMilli": 333
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 59488,
+              "tendered": 60000
+            }
+          ],
+          "orderDiscount": 3000
+        },
+        "as": "s"
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "docNo": "HD-Q1-261110-0001",
+          "total": 59488,
+          "changeDue": 512,
+          "duplicate": false
+        },
+        "checks": [
+          {
+            "op": "sql",
+            "db": "pos",
+            "sql": "SELECT COALESCE(SUM(order_discount_alloc),0) AS s FROM order_lines",
+            "scalar": true,
+            "expect": 3000
+          },
+          {
+            "op": "sql",
+            "db": "pos",
+            "sql": "SELECT COALESCE(SUM(net_amount),0) AS s FROM order_lines",
+            "scalar": true,
+            "expect": 59488
+          }
+        ]
+      }
+    },
+    {
+      "id": "sale-013",
+      "title": "giảm giá vượt hạn mức không người duyệt -> PERMISSION_REQUIRED",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-disc-big",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            },
+            {
+              "productId": "$products.bread",
+              "qtyMilli": 1000
+            },
+            {
+              "productId": "$products.rice",
+              "qtyMilli": 333
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 52488,
+              "tendered": 52488
+            }
+          ],
+          "orderDiscount": 10000
+        }
+      },
+      "then": {
+        "ok": false,
+        "code": "PERMISSION_REQUIRED"
+      }
+    },
+    {
+      "id": "sale-014",
+      "title": "giảm giá vượt hạn mức, người duyệt là thu ngân khác -> PERMISSION_DENIED",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-disc-deny",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            },
+            {
+              "productId": "$products.bread",
+              "qtyMilli": 1000
+            },
+            {
+              "productId": "$products.rice",
+              "qtyMilli": 333
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 52488,
+              "tendered": 52488
+            }
+          ],
+          "orderDiscount": 10000,
+          "approver": {
+            "userId": "$users.cashier2",
+            "pin": "$pins.cashier2"
+          }
+        }
+      },
+      "then": {
+        "ok": false,
+        "code": "PERMISSION_DENIED"
+      }
+    },
+    {
+      "id": "sale-015",
+      "title": "giảm giá vượt hạn mức, PIN quản lý sai -> PIN_INVALID",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-disc-pin",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            },
+            {
+              "productId": "$products.bread",
+              "qtyMilli": 1000
+            },
+            {
+              "productId": "$products.rice",
+              "qtyMilli": 333
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 52488,
+              "tendered": 52488
+            }
+          ],
+          "orderDiscount": 10000,
+          "approver": {
+            "userId": "$users.manager",
+            "pin": "0000"
+          }
+        }
+      },
+      "then": {
+        "ok": false,
+        "code": "PIN_INVALID"
+      }
+    },
+    {
+      "id": "sale-016",
+      "title": "giảm giá vượt hạn mức có quản lý duyệt -> đơn ghi nhận approved_by trên nhật ký",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-disc-mgr",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            },
+            {
+              "productId": "$products.bread",
+              "qtyMilli": 1000
+            },
+            {
+              "productId": "$products.rice",
+              "qtyMilli": 333
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 52488,
+              "tendered": 52488
+            }
+          ],
+          "orderDiscount": 10000,
+          "approver": {
+            "userId": "$users.manager",
+            "pin": "$pins.manager"
+          }
+        },
+        "as": "s"
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "total": 52488,
+          "docNo": "HD-Q1-261110-0001"
+        },
+        "checks": [
+          {
+            "op": "sql",
+            "db": "pos",
+            "sql": "SELECT json_extract(details,'$.approved_by') AS ab FROM audit_log WHERE action = 'sale.commit' AND entity_id = ?",
+            "params": [
+              "$s.orderId"
+            ],
+            "first": true,
+            "expect": {
+              "ab": "$users.manager"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sale-017",
+      "title": "sửa giá tại quầy không người duyệt -> PERMISSION_REQUIRED",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-override",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000,
+              "unitPrice": 30000
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 30000,
+              "tendered": 30000
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": false,
+        "code": "PERMISSION_REQUIRED"
+      }
+    },
+    {
+      "id": "sale-018",
+      "title": "sửa giá có quản lý duyệt -> bán được; sau đồng bộ đám mây gắn cờ price_override",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-override-ok",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 1000,
+                  "unitPrice": 30000
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 30000,
+                  "tendered": 30000
+                }
+              ],
+              "approver": {
+                "userId": "$users.manager",
+                "pin": "$pins.manager"
+              }
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "sync",
+        "args": {}
+      },
+      "then": {
+        "ok": true,
+        "checks": [
+          {
+            "op": "anomalies",
+            "kind": "price_override",
+            "expect": 1
+          },
+          {
+            "op": "posStock",
+            "product": "$products.milk",
+            "expect": 19000
+          }
+        ]
+      }
+    },
+    {
+      "id": "sale-019",
+      "title": "không mở ca thì không bán được -> NO_OPEN_SHIFT",
+      "verified_by": "hand",
+      "given": {},
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-noshift",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 32000,
+              "tendered": 32000
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": false,
+        "code": "NO_OPEN_SHIFT"
+      }
+    },
+    {
+      "id": "sale-020",
+      "title": "tiền thanh toán không khớp tổng đơn -> PAYMENT_MISMATCH",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-mismatch",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 31000,
+              "tendered": 31000
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": false,
+        "code": "PAYMENT_MISMATCH"
+      }
+    },
+    {
+      "id": "sale-021",
+      "title": "khách đưa thiếu tiền mặt -> INSUFFICIENT_CASH",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-short",
+          "cashierId": "$users.cashier",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 32000,
+              "tendered": 20000
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": false,
+        "code": "INSUFFICIENT_CASH"
+      }
+    },
+    {
+      "id": "sale-022",
+      "title": "bán bằng ca của thu ngân khác -> SHIFT_OWNER_MISMATCH",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-owner",
+          "cashierId": "$users.cashier2",
+          "lines": [
+            {
+              "productId": "$products.milk",
+              "qtyMilli": 1000
+            }
+          ],
+          "payments": [
+            {
+              "method": "cash",
+              "amount": 32000,
+              "tendered": 32000
+            }
+          ]
+        }
+      },
+      "then": {
+        "ok": false,
+        "code": "SHIFT_OWNER_MISMATCH"
+      }
+    },
+    {
+      "id": "sale-023",
+      "title": "giỏ hàng trống -> EMPTY_CART",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "commitSale",
+        "args": {
+          "clientTxnId": "txn-empty",
+          "cashierId": "$users.cashier",
+          "lines": [],
+          "payments": []
+        }
+      },
+      "then": {
+        "ok": false,
+        "code": "EMPTY_CART"
+      }
+    },
+    {
+      "id": "sale-024",
+      "title": "tra mã vạch thùng: đúng sản phẩm và quy đổi 12.000 phần nghìn",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "lookupBarcode",
+        "args": {
+          "code": "8930000000028"
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "qtyMilli": 12000,
+          "product": {
+            "id": "$products.milk"
+          }
+        }
+      }
+    },
+    {
+      "id": "sale-025",
+      "title": "tra mã vạch không tồn tại -> null",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "lookupBarcode",
+        "args": {
+          "code": "0000"
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": null
+      }
+    },
+    {
+      "id": "sale-026",
+      "title": "giỏ hàng tự lưu: nháp bị xóa sau khi bán, tồn trừ đúng 12.000",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "openShift",
+            "args": {
+              "cashierId": "$users.cashier",
+              "openingCash": 0
+            }
+          },
+          {
+            "op": "saveCartDraft",
+            "args": {
+              "clientTxnId": "txn-cart-1",
+              "data": {
+                "lines": [
+                  {
+                    "productId": "$products.milk",
+                    "qtyMilli": 12000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "op": "commitSale",
+            "args": {
+              "clientTxnId": "txn-cart-1",
+              "cashierId": "$users.cashier",
+              "lines": [
+                {
+                  "productId": "$products.milk",
+                  "qtyMilli": 12000,
+                  "barcode": "8930000000028"
+                }
+              ],
+              "payments": [
+                {
+                  "method": "cash",
+                  "amount": 384000,
+                  "tendered": 400000
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "loadCartDraft"
+      },
+      "then": {
+        "ok": true,
+        "result": null,
+        "checks": [
+          {
+            "op": "posStock",
+            "product": "$products.milk",
+            "expect": 8000
+          },
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "orders",
+            "expect": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "sale-027",
+      "title": "PIN sai 5 lần -> khóa tạm PIN_LOCKED, nhật ký pin.failed đủ 5 dòng",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "checkPin",
+            "args": {
+              "userId": "$users.manager",
+              "pin": "9999"
+            },
+            "expectError": "PIN_INVALID"
+          },
+          {
+            "op": "checkPin",
+            "args": {
+              "userId": "$users.manager",
+              "pin": "9999"
+            },
+            "expectError": "PIN_INVALID"
+          },
+          {
+            "op": "checkPin",
+            "args": {
+              "userId": "$users.manager",
+              "pin": "9999"
+            },
+            "expectError": "PIN_INVALID"
+          },
+          {
+            "op": "checkPin",
+            "args": {
+              "userId": "$users.manager",
+              "pin": "9999"
+            },
+            "expectError": "PIN_INVALID"
+          },
+          {
+            "op": "checkPin",
+            "args": {
+              "userId": "$users.manager",
+              "pin": "9999"
+            },
+            "expectError": "PIN_INVALID"
+          }
+        ]
+      },
+      "when": {
+        "op": "checkPin",
+        "args": {
+          "userId": "$users.manager",
+          "pin": "$pins.manager"
+        }
+      },
+      "then": {
+        "ok": false,
+        "code": "PIN_LOCKED",
+        "checks": [
+          {
+            "op": "count",
+            "db": "pos",
+            "table": "audit_log",
+            "where": {
+              "action": "pin.failed"
+            },
+            "expect": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "sale-028",
+      "title": "hết hạn khóa PIN: PIN đúng được chấp nhận lại",
+      "verified_by": "hand",
+      "given": {
+        "setup": [
+          {
+            "op": "checkPin",
+            "args": {
+              "userId": "$users.manager",
+              "pin": "9999"
+            },
+            "expectError": "PIN_INVALID"
+          },
+          {
+            "op": "checkPin",
+            "args": {
+              "userId": "$users.manager",
+              "pin": "9999"
+            },
+            "expectError": "PIN_INVALID"
+          },
+          {
+            "op": "checkPin",
+            "args": {
+              "userId": "$users.manager",
+              "pin": "9999"
+            },
+            "expectError": "PIN_INVALID"
+          },
+          {
+            "op": "checkPin",
+            "args": {
+              "userId": "$users.manager",
+              "pin": "9999"
+            },
+            "expectError": "PIN_INVALID"
+          },
+          {
+            "op": "checkPin",
+            "args": {
+              "userId": "$users.manager",
+              "pin": "9999"
+            },
+            "expectError": "PIN_INVALID"
+          },
+          {
+            "op": "advanceClock",
+            "args": {
+              "ms": 300001
+            }
+          }
+        ]
+      },
+      "when": {
+        "op": "checkPin",
+        "args": {
+          "userId": "$users.manager",
+          "pin": "$pins.manager"
+        }
+      },
+      "then": {
+        "ok": true,
+        "result": {
+          "id": "$users.manager",
+          "role": "manager"
+        }
+      }
+    }
+  ]
+}
