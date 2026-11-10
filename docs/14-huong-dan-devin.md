@@ -175,6 +175,9 @@ Nếu thẻ mâu thuẫn với docs/00 thì DỪNG và hỏi, không tự quyế
 
 ### T05 — [Bảo vệ] P1-4: kiểm kê là mốc, bù sự kiện đến muộn
 
+> Lưu ý (D-003): tên anomaly thực tế là `late_event_after_stocktake`, mức `warn` — xem
+> `.orchestrator/DECISIONS.md`.
+
 **Lỗi:** kiểm kê tính chênh lệch theo tồn đám mây "tại lúc đếm". Nếu một đơn bán **xảy ra trước lúc đếm** nhưng **đến đám mây sau khi chốt kiểm kê**, đơn đó bị trừ thêm lần nữa. Kết quả: kho 18, thực tế 19.
 
 **Quy tắc mới:** số đếm đã phản ánh mọi sự kiện có `occurred_at ≤ counted_at`.
@@ -393,36 +396,7 @@ Không merge. Nếu gặp điểm mâu thuẫn với docs/00 hoặc thẻ chưa 
 
 ## 6. Mẫu mô tả PR (đặt vào `.github/pull_request_template.md`)
 
-```markdown
-## Thẻ
-T0X — <tên thẻ>
-
-## Thay đổi
-- ...
-
-## Bằng chứng
-- [ ] Commit test đỏ: <link> — kết quả đỏ: <dán>
-- [ ] Toàn bộ test xanh trên ubuntu và windows (link CI)
-- [ ] Tài liệu đã cập nhật: <file>
-
-## Chạm vùng [Bảo vệ]?
-- [ ] Không
-- [ ] Có: <file> — người duyệt chính cần đọc từng dòng
-
-## Rủi ro còn lại
-- ...
-```
-
-**Danh sách người duyệt kiểm (với PR [Bảo vệ])**
-- [ ] Có phép tính tiền nào không đi qua `money.ts` / `mulDiv*`?
-- [ ] Mọi ghi chứng từ có nằm trong **một** giao dịch cùng outbox và nhật ký?
-- [ ] Kiểm quyền và PIN có nằm **ngoài** giao dịch?
-- [ ] Có đường nào tạo đơn không qua `client_txn_id`, hay ghi `provider_verified` không qua intent đã xác minh **và chưa dùng**?
-- [ ] Có chỗ nào ghi số dư tồn bằng giá trị tuyệt đối thay vì qua `postMovement`?
-- [ ] Bộ áp dụng sự kiện có chống trùng theo `event_id`, đúng thứ tự `device_seq`, và **gắn cờ** thay vì từ chối sự thật nghiệp vụ?
-- [ ] Bảng/view mới có RLS (test phủ RLS có bắt được không)?
-- [ ] Giá trị kỳ vọng trong test do người tính, hay chỉ chép từ kết quả mã chạy ra? Thử đảo ngược phần sửa: test có đỏ lại không?
-- [ ] Có log lộ PIN/token/khóa?
+Checklist người duyệt: xem `.github/pull_request_template.md` (mục "Checklist người duyệt").
 
 ---
 

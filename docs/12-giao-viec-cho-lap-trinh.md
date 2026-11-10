@@ -61,18 +61,7 @@ QUY TẮC VIẾT MÃ: (dán mục 1 của docs/12)
 
 ## 4. Danh sách duyệt mã của người duyệt chính
 
-Áp dụng cho mọi PR chạm `pos-core`, bộ áp dụng sự kiện, thanh toán, quyền, migration:
-
-- [ ] Có phép tính tiền nào không qua hàm trong `money.ts`/`util.ts`?
-- [ ] Mọi ghi chứng từ có nằm trong **một** `tx()` cùng outbox và nhật ký?
-- [ ] Kiểm tra quyền và PIN có nằm **ngoài** giao dịch (để số lần sai PIN không bị rollback)?
-- [ ] Có đường nào tạo đơn mà không qua chống trùng `client_txn_id`?
-- [ ] Có đường nào ghi `provider_verified` mà không qua intent đã xác minh?
-- [ ] Áp dụng sự kiện có idempotent theo `event_id` và đúng thứ tự `device_seq`?
-- [ ] Có chỗ nào **từ chối** sự thật nghiệp vụ thay vì gắn cờ bất thường?
-- [ ] Migration có giữ trigger bất biến và có test trên bản sao CSDL thật?
-- [ ] Có log lộ PIN/token/khóa?
-- [ ] Test mới có thật sự thất bại nếu bỏ phần sửa? (chạy thử đảo ngược)
+Checklist người duyệt: xem `.github/pull_request_template.md` (mục "Checklist người duyệt").
 
 ## 5. Định nghĩa "xong" chung
 
