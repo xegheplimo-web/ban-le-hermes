@@ -71,3 +71,57 @@ jobs:
         run: |
           npm run app:verify | tee app-verify.log
           node -e 'const fs=require("fs");const line=fs.readFileSync("app-verify.log","utf8").split("\n").find(l=>l.startsWith("VERIFY_RESULT="));if(!line){console.error("VERIFY_RESULT missing");process.exit(1)}const r=JSON.parse(line.slice(line.indexOf("=")+1));const ids=(r.page&&r.page.ids)||{};const need=["scan","cartBody","subtotal","due","cashOk","slip"];const bad=need.filter(k=>ids[k]!==1);const probs=[];if(r.error)probs.push("error");if(bad.length)probs.push("ids:"+bad.join(","));if(!r.page||r.page.bridge!=="pong")probs.push("bridge:"+(r.page&&r.page.bridge));if((r.renderProcessGone||[]).length)probs.push("renderProcessGone");if((r.didFailLoad||[]).length)probs.push("didFailLoad");if(probs.length){console.error("app:verify FAIL "+probs.join(" | "));process.exit(1)}console.log("app:verify PASS")'
+
+  db:
+    name: db (Postgres RLS)
+    # Service container chi chay tren Linux — job nay co dinh ubuntu-latest (T-015).
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: banle_rls
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d banle_rls"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # psql doc cac bien PG* nay de ket noi; RLS_PSQL bat test rls.test.ts chay that
+      # (khong dat => test tu skip, xem header file test).
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: banle_rls
+      RLS_PSQL: psql
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve Node.js version from package.json engines
+        id: node
+        shell: bash
+        run: |
+          VER=$(node -p "const e=require(process.cwd()+'/package.json').engines.node; const m=String(e).match(/\d+\.\d+(\.\d+)?/); if(!m) throw new Error('engines.node chua co semver: '+e); m[0]")
+          echo "package.json engines.node -> $VER"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+
+      - name: Ensure psql client
+        run: command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+
+      - name: Apply cloud-postgres schema on empty database
+        run: psql -v ON_ERROR_STOP=1 -f specs/db/cloud-postgres.sql
+
+      - name: RLS tests (reference-impl/test/rls.test.ts)
+        # Test tu tao role rls_test_app + seed 2 tenant/3 cua hang, kiem cach ly
+        # doc/ghi, view v_ai_*, partition, va mac dinh 0 dong khi thieu GUC.
+        run: node --disable-warning=ExperimentalWarning --test reference-impl/test/rls.test.ts
