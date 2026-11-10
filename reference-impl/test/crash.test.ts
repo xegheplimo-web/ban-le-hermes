@@ -1,12 +1,14 @@
-import { test } from 'node:test';
+import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeWorld } from './helpers.ts';
+import { makeWorld, checkWorldsLedgerSum } from './helpers.ts';
 import { PosStore } from '../src/pos.ts';
 import { one, all } from '../src/db.ts';
 import { verifyAuditChain } from '../src/audit.ts';
+
+afterEach(checkWorldsLedgerSum);
 
 const CHILD = fileURLToPath(new URL('./fixtures/crash-child.ts', import.meta.url));
 const ROUNDS = Number(process.env.CRASH_ROUNDS ?? 8);

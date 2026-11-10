@@ -87,14 +87,22 @@ export class CloudSim {
 
   setOpeningStock(productId: string, qtyMilli: number, unitCost: number): void {
     tx(this.db, () => {
-      const vd = this.receive(productId, qtyMilli, unitCost);
-      this.ledger(productId, qtyMilli, vd, 'opening', 'opening', productId, null, this.now(), null, null);
+      const vd = this.receiveDelta(productId, qtyMilli, unitCost);
+      this.postMovement(productId, qtyMilli, vd, 'opening', 'opening', productId, null, this.now(), null, null, unitCost);
       this.emitStock(productId);
     });
   }
 
   // ------------------------------------------------------------------
   // Sổ kho và giá vốn bình quân gia quyền di động
+  //
+  // Một cửa duy nhất đổi tồn: postMovement() chỉ GHI vào ledger; số dư stock
+  // do trigger trg_ledger_apply_stock (cloud-sim.sql) cộng dồn — ứng dụng
+  // không tự UPDATE stock. Mọi thay đổi tồn, kể cả dòng bù
+  // stocktake_correction, đều đi qua cửa này.
+  // value_delta = thay đổi GIÁ TRỊ TỒN (đồng), khác với giá vốn dòng bán:
+  // khi bán vượt tồn, giá trị tồn chỉ về 0 còn giá vốn ước tính vẫn ghi vào
+  // sale_lines.cogs cho báo cáo.
   // ------------------------------------------------------------------
   private stockRow(pid: string): Row {
     let s = one(this.db, 'SELECT * FROM stock WHERE product_id = ?', pid);
@@ -103,18 +111,6 @@ export class CloudSim {
       s = one(this.db, 'SELECT * FROM stock WHERE product_id = ?', pid)!;
     }
     return s;
-  }
-
-  private saveStock(pid: string, qty: number, value: number, lastCost?: number): void {
-    run(this.db, 'UPDATE stock SET qty_milli = ?, inventory_value = ?, last_unit_cost = COALESCE(?, last_unit_cost) WHERE product_id = ?',
-      qty, value, lastCost ?? null, pid);
-  }
-
-  private ledger(pid: string, qty: number, valueDelta: number, kind: string, refType: string, refId: string, refLineId: string | null, at: string, deviceId: string | null, eventId: string | null): void {
-    run(this.db,
-      `INSERT INTO ledger (product_id, qty_delta_milli, value_delta, kind, ref_type, ref_id, ref_line_id, occurred_at, device_id, event_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      pid, qty, valueDelta, kind, refType, refId, refLineId, at, deviceId, eventId);
   }
 
   private anomaly(kind: string, severity: 'info' | 'warn' | 'error', refType: string, refId: string, details: unknown): void {
@@ -127,27 +123,23 @@ export class CloudSim {
     this.logChange('stock', pid, { product_id: pid, qty_milli: s.qty_milli });
   }
 
-  /** Xuất kho: trả về giá vốn. Đủ tồn => tỷ lệ theo giá trị tồn (xuất hết = đúng toàn bộ giá trị, không lệch đồng nào). */
-  private issue(pid: string, q: number): number {
+  /** Xuất kho: trả về giá vốn dòng bán và delta giá trị tồn. Đủ tồn => tỷ lệ theo giá trị tồn (xuất hết = đúng toàn bộ giá trị, không lệch đồng nào). */
+  private issueCost(pid: string, q: number): { cogs: number; valueDelta: number } {
     const s = this.stockRow(pid);
     const qty = s.qty_milli as number, value = s.inventory_value as number, last = s.last_unit_cost as number;
-    let cogs: number;
-    let newValue: number;
     if (qty >= q) {
-      cogs = qty > 0 ? mulDivRound(value, q, qty) : 0;
-      newValue = value - cogs;
-    } else {
-      // Bán vượt tồn ghi sổ: phần còn tồn lấy hết giá trị, phần thiếu ước theo giá nhập gần nhất
-      const covered = Math.max(qty, 0);
-      cogs = (covered > 0 ? value : 0) + mulDivRound(last, q - covered, 1000);
-      newValue = 0;
+      const cogs = qty > 0 ? mulDivRound(value, q, qty) : 0;
+      return { cogs, valueDelta: -cogs };
     }
-    this.saveStock(pid, qty - q, newValue);
-    return cogs;
+    // Bán vượt tồn ghi sổ: phần còn tồn lấy hết giá trị, phần thiếu ước theo giá nhập gần nhất.
+    // Giá trị tồn về 0 nên delta sổ = -value; phần ước chỉ nằm trong cogs của dòng bán.
+    const covered = Math.max(qty, 0);
+    const cogs = (covered > 0 ? value : 0) + mulDivRound(last, q - covered, 1000);
+    return { cogs, valueDelta: -value };
   }
 
-  /** Nhập kho với đơn giá. Trả về thay đổi giá trị tồn. */
-  private receive(pid: string, q: number, unitCost: number): number {
+  /** Nhập kho với đơn giá: trả về delta giá trị tồn. Ghi nhận lệch giá khi bù phần đã bán âm. */
+  private receiveDelta(pid: string, q: number, unitCost: number): number {
     const s = this.stockRow(pid);
     const qty = s.qty_milli as number, value = s.inventory_value as number, last = s.last_unit_cost as number;
     const newQty = qty + q;
@@ -161,28 +153,49 @@ export class CloudSim {
     } else {
       newValue = value + mulDivRound(unitCost, q, 1000);
     }
-    this.saveStock(pid, newQty, newValue, unitCost);
     return newValue - value;
   }
 
   /** Nhận lại hàng (hủy đơn, khách trả) với giá trị đã xuất trước đó. */
-  private putBack(pid: string, q: number, valueBack: number): number {
+  private putBackDelta(pid: string, q: number, valueBack: number): number {
     const s = this.stockRow(pid);
     const qty = s.qty_milli as number, value = s.inventory_value as number;
     const newQty = qty + q;
-    let newValue: number;
-    if (qty >= 0) newValue = value + valueBack;
-    else newValue = newQty > 0 ? mulDivRound(valueBack, newQty, q) : 0;
-    this.saveStock(pid, newQty, newValue);
+    const newValue = qty >= 0 ? value + valueBack : (newQty > 0 ? mulDivRound(valueBack, newQty, q) : 0);
     return newValue - value;
   }
 
-  /** Thừa hàng khi kiểm kê/điều chỉnh: ghi theo giá bình quân hiện tại (hoặc giá nhập gần nhất). */
-  private addAtAverage(pid: string, q: number): number {
+  /** Đơn giá cho biến động dương không rõ giá (kiểm kê thừa, điều chỉnh tăng): bình quân hiện tại (hoặc giá nhập gần nhất). */
+  private averageCost(pid: string): number {
     const s = this.stockRow(pid);
     const qty = s.qty_milli as number, value = s.inventory_value as number;
-    const unit = qty > 0 ? mulDivRound(value, 1000, qty) : (s.last_unit_cost as number);
-    return this.receive(pid, q, unit);
+    return qty > 0 ? mulDivRound(value, 1000, qty) : (s.last_unit_cost as number);
+  }
+
+  /**
+   * CỬA DUY NHẤT ghi sổ kho: chỉ INSERT vào ledger, trigger cập nhật stock.
+   * Biến động có occurred_at <= counted_at của mốc kiểm kê gần nhất
+   * (stock_counts) nghĩa là "đến muộn" — số đếm đã phản ánh sự kiện đó —
+   * nên sau biến động gốc, tự ghi thêm một dòng bù stocktake_correction
+   * ngược dấu tham chiếu phiếu kiểm kê. Dòng bù mang occurred_at = hiện tại
+   * để không làm sai "tồn tại lúc đếm" của mốc đó; giá vốn bán không đổi,
+   * chỉ phần hao hụt của phiếu kiểm kê tự giảm tương ứng.
+   */
+  private postMovement(pid: string, qtyDelta: number, valueDelta: number, kind: string,
+    refType: string, refId: string, refLineId: string | null, occurredAt: string,
+    deviceId: string | null, eventId: string | null, unitCost: number | null = null): void {
+    run(this.db,
+      `INSERT INTO ledger (product_id, qty_delta_milli, value_delta, kind, ref_type, ref_id, ref_line_id, occurred_at, device_id, event_id, unit_cost)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      pid, qtyDelta, valueDelta, kind, refType, refId, refLineId, occurredAt, deviceId, eventId, unitCost);
+    if (kind === 'stocktake_correction') return;
+    const ck = one(this.db,
+      'SELECT counted_at, stocktake_id FROM stock_counts WHERE product_id = ? ORDER BY counted_at DESC, rowid DESC LIMIT 1', pid);
+    if (!ck || occurredAt > (ck.counted_at as string)) return;
+    this.anomaly('late_event_after_stocktake', 'warn', 'stocktake', ck.stocktake_id as string,
+      { product_id: pid, occurred_at: occurredAt, counted_at: ck.counted_at, qty_delta_milli: qtyDelta, value_delta: valueDelta, device_id: deviceId });
+    this.postMovement(pid, -qtyDelta, -valueDelta, 'stocktake_correction', 'stocktake', ck.stocktake_id as string,
+      null, this.now(), deviceId, eventId);
   }
 
   balanceAsOf(pid: string, at: string): number {
@@ -248,8 +261,9 @@ export class CloudSim {
         for (const l of p.lines) {
           let cogs = 0;
           if (mvByLine.has(l.id)) {
-            cogs = this.issue(l.product_id, l.qty_milli);
-            this.ledger(l.product_id, -l.qty_milli, -cogs, 'sale', 'order', o.id, l.id, o.created_at, deviceId, ev.eventId);
+            const r = this.issueCost(l.product_id, l.qty_milli);
+            cogs = r.cogs;
+            this.postMovement(l.product_id, -l.qty_milli, r.valueDelta, 'sale', 'order', o.id, l.id, o.created_at, deviceId, ev.eventId);
             touched.add(l.product_id);
           }
           run(this.db,
@@ -276,8 +290,8 @@ export class CloudSim {
         run(this.db, `UPDATE orders SET status = 'voided', voided_at = ? WHERE id = ?`, p.voided_at, p.order_id);
         for (const m of p.movements) {
           const sl = one(this.db, 'SELECT * FROM sale_lines WHERE id = ?', m.ref_line_id);
-          const vd = this.putBack(m.product_id, m.qty_delta_milli, (sl?.cogs as number) ?? 0);
-          this.ledger(m.product_id, m.qty_delta_milli, vd, 'void', 'order', p.order_id, m.ref_line_id, p.voided_at, deviceId, ev.eventId);
+          const vd = this.putBackDelta(m.product_id, m.qty_delta_milli, (sl?.cogs as number) ?? 0);
+          this.postMovement(m.product_id, m.qty_delta_milli, vd, 'void', 'order', p.order_id, m.ref_line_id, p.voided_at, deviceId, ev.eventId);
           touched.add(m.product_id);
         }
         if (p.non_cash_to_refund?.length) this.anomaly('void_needs_bank_refund', 'warn', 'order', p.order_id, p.non_cash_to_refund);
@@ -303,8 +317,8 @@ export class CloudSim {
             : mulDivFloor(sl.cogs as number, rl.qty_milli, sl.qty_milli as number);
           let reversed = 0;
           if (restockLines.has(rl.id)) {
-            const vd = this.putBack(rl.product_id, rl.qty_milli, portion);
-            this.ledger(rl.product_id, rl.qty_milli, vd, 'return', 'return', r.id, rl.id, r.created_at, deviceId, ev.eventId);
+            const vd = this.putBackDelta(rl.product_id, rl.qty_milli, portion);
+            this.postMovement(rl.product_id, rl.qty_milli, vd, 'return', 'return', r.id, rl.id, r.created_at, deviceId, ev.eventId);
             touched.add(rl.product_id);
             reversed = portion;
           } else if (!rl.restock) {
@@ -320,31 +334,53 @@ export class CloudSim {
       }
       case 'receipt.posted': {
         for (const l of p.lines) {
-          const vd = this.receive(l.product_id, l.qty_milli, l.unit_cost);
-          this.ledger(l.product_id, l.qty_milli, vd, 'receipt', 'receipt', p.receipt.id, l.id, p.receipt.posted_at, deviceId, ev.eventId);
+          const vd = this.receiveDelta(l.product_id, l.qty_milli, l.unit_cost);
+          this.postMovement(l.product_id, l.qty_milli, vd, 'receipt', 'receipt', p.receipt.id, l.id, p.receipt.posted_at, deviceId, ev.eventId, l.unit_cost);
           touched.add(l.product_id);
         }
         break;
       }
       case 'adjustment.posted': {
         for (const m of p.movements) {
-          const vd = m.qty_delta_milli < 0 ? -this.issue(m.product_id, -m.qty_delta_milli) : this.addAtAverage(m.product_id, m.qty_delta_milli);
-          this.ledger(m.product_id, m.qty_delta_milli, vd, 'adjustment', 'adjustment', p.adjustment.id, null, m.created_at, deviceId, ev.eventId);
+          let vd: number;
+          let unitCost: number | null = null;
+          if (m.qty_delta_milli < 0) {
+            vd = this.issueCost(m.product_id, -m.qty_delta_milli).valueDelta;
+          } else {
+            unitCost = this.averageCost(m.product_id);
+            vd = this.receiveDelta(m.product_id, m.qty_delta_milli, unitCost);
+          }
+          this.postMovement(m.product_id, m.qty_delta_milli, vd, 'adjustment', 'adjustment', p.adjustment.id, null, m.created_at, deviceId, ev.eventId, unitCost);
           this.anomaly('stock_adjustment', 'info', 'product', m.product_id, { doc_no: p.adjustment.doc_no, delta: m.qty_delta_milli, value_delta: vd, reason: m.reason });
           touched.add(m.product_id);
         }
         break;
       }
       case 'stocktake.posted': {
-        // Tính lại chênh lệch theo sổ kho đám mây TẠI THỜI ĐIỂM ĐẾM (đám mây là nơi quyết định tồn)
+        // Tính lại chênh lệch theo sổ kho đám mây TẠI THỜI ĐIỂM ĐẾM (đám mây là nơi quyết định tồn).
+        // Mỗi dòng đếm ghi một mốc stock_counts: biến động occurred_at <= counted_at đến sau này
+        // (đơn hàng đến muộn, máy lệch đồng hồ) sẽ được postMovement tự bù stocktake_correction.
+        const storeId = (one(this.db, 'SELECT store_id FROM devices WHERE device_id = ?', deviceId)?.store_id as string) ?? '';
         for (const l of p.lines) {
           const asOf = this.balanceAsOf(l.product_id, l.counted_at);
           const delta = l.counted_qty_milli - asOf;
           const posDelta = l.counted_qty_milli - l.system_qty_at_count;
-          if (delta !== posDelta) this.anomaly('stocktake_recomputed', 'info', 'stocktake', p.stocktake.id, { product_id: l.product_id, pos_delta: posDelta, cloud_delta: delta });
+          if (delta !== posDelta) this.anomaly('stocktake_recomputed', 'warn', 'stocktake', p.stocktake.id, { product_id: l.product_id, pos_delta: posDelta, cloud_delta: delta });
+          run(this.db,
+            `INSERT INTO stock_counts (store_id, product_id, counted_at, counted_qty_milli, stocktake_id) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(stocktake_id, product_id) DO UPDATE SET store_id = excluded.store_id,
+               counted_at = excluded.counted_at, counted_qty_milli = excluded.counted_qty_milli`,
+            storeId, l.product_id, l.counted_at, l.counted_qty_milli, p.stocktake.id);
           if (delta === 0) continue;
-          const vd = delta < 0 ? -this.issue(l.product_id, -delta) : this.addAtAverage(l.product_id, delta);
-          this.ledger(l.product_id, delta, vd, 'stocktake', 'stocktake', p.stocktake.id, null, p.stocktake.posted_at, deviceId, ev.eventId);
+          let vd: number;
+          let unitCost: number | null = null;
+          if (delta < 0) {
+            vd = this.issueCost(l.product_id, -delta).valueDelta;
+          } else {
+            unitCost = this.averageCost(l.product_id);
+            vd = this.receiveDelta(l.product_id, delta, unitCost);
+          }
+          this.postMovement(l.product_id, delta, vd, 'stocktake', 'stocktake', p.stocktake.id, null, p.stocktake.posted_at, deviceId, ev.eventId, unitCost);
           touched.add(l.product_id);
         }
         break;
