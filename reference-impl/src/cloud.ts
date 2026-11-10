@@ -400,6 +400,34 @@ export class CloudSim {
       }
       case 'cash.moved':
         break; // lưu nguyên trong events_inbox; báo cáo quỹ đọc từ đó
+      case 'product.quick_added': {
+        // Hàng thêm nhanh từ quầy (mất mạng): tạo ngay với needs_review để các đơn bán có chỗ ghi.
+        // Mã vạch đã có chủ (tạo trên web lúc quầy mất mạng) thì KHÔNG gắn — gắn cờ barcode_conflict cho chủ gộp.
+        const prod = p.product;
+        const row = {
+          id: prod.id, sku: prod.sku ?? null, name: prod.name, unit: prod.unit ?? 'cái',
+          sell_price: prod.sell_price, is_weighed: prod.is_weighed ? 1 : 0,
+          track_stock: prod.track_stock === 0 || prod.track_stock === false ? 0 : 1,
+          active: 1, version: prod.version ?? 1, needs_review: 1,
+        };
+        run(this.db,
+          `INSERT INTO products (id, sku, name, unit, sell_price, is_weighed, track_stock, active, version, needs_review)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+          row.id, row.sku, row.name, row.unit, row.sell_price, row.is_weighed, row.track_stock, row.active, row.version);
+        run(this.db, 'INSERT INTO stock (product_id) VALUES (?)', row.id);
+        this.logChange('product', row.id, row);
+        const bc = p.barcode;
+        const owner = bc?.code ? one(this.db, 'SELECT product_id FROM barcodes WHERE code = ?', bc.code) : undefined;
+        if (owner && owner.product_id !== row.id) {
+          this.anomaly('barcode_conflict', 'warn', 'product', row.id,
+            { barcode: bc.code, existing_product_id: owner.product_id, device_id: deviceId, added_by: p.added_by ?? null });
+        } else if (bc?.code && !owner) {
+          const br = { code: bc.code, product_id: row.id, qty_milli: bc.qty_milli ?? 1000 };
+          run(this.db, 'INSERT INTO barcodes (code, product_id, qty_milli) VALUES (?, ?, ?)', br.code, br.product_id, br.qty_milli);
+          this.logChange('barcode', br.code, br);
+        }
+        break;
+      }
       default:
         throw new AppError('UNKNOWN_EVENT', ev.type);
     }

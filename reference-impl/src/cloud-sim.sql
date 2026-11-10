@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS events_inbox (
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT, role TEXT, pin_hash TEXT, active INTEGER, version INTEGER);
 CREATE TABLE IF NOT EXISTS products (
   id TEXT PRIMARY KEY, sku TEXT, name TEXT, unit TEXT, sell_price INTEGER, is_weighed INTEGER, track_stock INTEGER,
-  active INTEGER, version INTEGER
+  active INTEGER, version INTEGER, needs_review INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS barcodes (code TEXT PRIMARY KEY, product_id TEXT, qty_milli INTEGER);
 CREATE TABLE IF NOT EXISTS stock (
