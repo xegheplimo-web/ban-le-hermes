@@ -23,7 +23,7 @@ Mục tiêu: một quầy vận hành đủ nghiệp vụ cơ bản, **không m�
 ### Hàng hóa
 | Mã | Chức năng | Ghi chú | Nghiệm thu |
 |---|---|---|---|
-| F-101 | Tạo/sửa hàng hóa: mã, tên, đơn vị, nhóm, giá bán, quản lý tồn hay không | Làm trên màn hình quản trị của ứng dụng Windows (đẩy lên đám mây khi có mạng) | AT-34 |
+| F-101 | Tạo/sửa hàng hóa: mã, tên, đơn vị, nhóm, giá bán, quản lý tồn hay không | Danh mục **chỉ ghi qua API đám mây** (`docs/04` mục 1): màn hình quản trị trên Windows gọi API nên cần mạng; mất mạng chỉ thêm nhanh (`quick_add`) | AT-34 |
 | F-102 | Nhiều mã vạch cho một hàng; mã thùng/lốc quy đổi số lượng | Quét mã thùng = cộng 12/24/30 đơn vị | test `sale.test.ts` |
 | F-103 | Hàng cân (kg): nhập trọng lượng tay | Đọc mã vạch cân điện tử để G4 | — |
 | F-104 | Nhập hàng hóa + tồn đầu kỳ từ Excel/CSV theo file mẫu | Xem trước, chỉ ra dòng lỗi, không ghi nửa chừng | AT-34 |

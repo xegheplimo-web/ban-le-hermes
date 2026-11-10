@@ -127,6 +127,8 @@ Trả hàng **không có đơn gốc**: không hỗ trợ ở G1–G2 (là kẽ 
 | `PAYMENT_MISMATCH` | Số tiền thanh toán chưa khớp số phải trả. | Hiện số còn thiếu/thừa |
 | `INSUFFICIENT_CASH` | Khách đưa chưa đủ tiền. | — |
 | `PAYMENT_NOT_VERIFIED` | Chưa nhận được xác nhận chuyển khoản. | Chờ tiếp / đổi phương thức / quản lý xác nhận tay |
+| `PAYMENT_INTENT_USED` | Mã thanh toán này đã gắn với một đơn khác. | Không dùng lại — tạo mã QR mới hoặc đổi phương thức |
+| `PAYMENT_INTENT_MISMATCH` | Mã QR không thuộc giỏ hàng đang thanh toán. | Tạo mã QR cho giỏ này / chọn phương thức khác |
 | `SLIP_REQUIRED` | Nhập số hóa đơn máy cà thẻ. | — |
 | `IDEMPOTENCY_CONFLICT` | Giao dịch này đã được lưu với nội dung khác. | Lỗi lập trình — ghi nhật ký, báo hỗ trợ |
 | `VOID_OUTSIDE_SHIFT` | Chỉ hủy được đơn trong ca đang mở. Hãy dùng Trả hàng. | Chuyển sang màn hình trả hàng |

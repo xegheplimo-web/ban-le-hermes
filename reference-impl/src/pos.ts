@@ -389,6 +389,10 @@ export class PosStore {
     if (cashPays.length > 1) throw new AppError('INVALID_PAYMENT', 'chỉ một dòng tiền mặt');
     const cash = cashPays[0] as Extract<PaymentInput, { method: 'cash' }> | undefined;
     if (cash && (!Number.isInteger(cash.tendered) || cash.tendered < cash.amount)) throw new AppError('INSUFFICIENT_CASH', 'khách đưa thiếu');
+    const qrIntentIds = cmd.payments.flatMap((p) => (p.method === 'transfer_qr' ? [p.intentId] : []));
+    if (new Set(qrIntentIds).size !== qrIntentIds.length) {
+      throw new AppError('PAYMENT_INTENT_USED', 'một mã QR chỉ được dùng một lần trong đơn');
+    }
 
     let manual = false;
     const paymentPlans = cmd.payments.map((p) => {
@@ -399,6 +403,12 @@ export class PosStore {
           const it = one(this.db, 'SELECT * FROM payment_intents WHERE id = ?', p.intentId);
           if (!it || it.status !== 'paid_verified' || it.amount !== p.amount) {
             throw new AppError('PAYMENT_NOT_VERIFIED', 'chưa có xác nhận hợp lệ từ cổng thanh toán');
+          }
+          if (one(this.db, 'SELECT 1 AS x FROM payments WHERE intent_id = ?', it.id)) {
+            throw new AppError('PAYMENT_INTENT_USED', 'mã thanh toán đã gắn với đơn khác');
+          }
+          if (it.client_txn_id !== cmd.clientTxnId) {
+            throw new AppError('PAYMENT_INTENT_MISMATCH', 'mã QR không thuộc giỏ hàng đang thanh toán');
           }
           return { method: 'transfer_qr', amount: p.amount, verification: 'provider_verified', intent_id: it.id, provider_ref: it.provider_ref, attested_by: null };
         }
