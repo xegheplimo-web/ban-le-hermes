@@ -651,49 +651,355 @@ CREATE TABLE daily_store_summary (
   PRIMARY KEY (store_id, day)
 );
 
--- Khung nhìn chỉ đọc cho MCP server của Hermes (role app_ai_ro chỉ được SELECT các view này)
-CREATE VIEW v_ai_sales_daily AS
+-- Khung nhìn chỉ đọc cho MCP server của Hermes (role app_ai_ro chỉ được SELECT các view này).
+-- security_invoker = on: view chạy với quyền + RLS của người gọi trên các bảng nền,
+-- không chạy với quyền chủ view — view không thể là đường vòng qua RLS.
+CREATE VIEW v_ai_sales_daily WITH (security_invoker = on) AS
   SELECT s.store_id, s.day, s.orders, s.voided_orders, s.revenue, s.refunds, s.revenue - s.refunds AS net_revenue,
          s.cogs, (s.revenue - s.refunds) - s.cogs AS gross_profit, s.cash_in, s.transfer_verified, s.transfer_manual, s.card
   FROM daily_store_summary s;
-CREATE VIEW v_ai_product_daily AS
+CREATE VIEW v_ai_product_daily WITH (security_invoker = on) AS
   SELECT d.store_id, d.day, d.product_id, p.name, p.sku, p.unit, d.qty_milli, d.net_amount, d.cogs,
          d.returned_qty_milli, d.refund_amount, d.cogs_reversed
   FROM daily_product_sales d JOIN products p ON p.id = d.product_id;
-CREATE VIEW v_ai_stock_current AS
+CREATE VIEW v_ai_stock_current WITH (security_invoker = on) AS
   SELECT b.store_id, b.product_id, p.name, p.sku, p.unit, b.qty_milli, b.inventory_value,
          CASE WHEN b.qty_milli > 0 THEN (b.inventory_value * 1000 / b.qty_milli) ELSE b.last_unit_cost END AS avg_unit_cost,
          b.updated_at
   FROM stock_balances b JOIN products p ON p.id = b.product_id;
-CREATE VIEW v_ai_data_freshness AS
+CREATE VIEW v_ai_data_freshness WITH (security_invoker = on) AS
   SELECT d.store_id, d.id AS device_id, d.label, d.last_seen_at, d.last_applied_seq
   FROM devices d WHERE d.revoked_at IS NULL;
 
 -- ---------------------------------------------------------------------
--- Row Level Security (mẫu cho các bảng có store_id; áp dụng tương tự cho mọi bảng nghiệp vụ)
--- API: SET LOCAL app.tenant_id = '<uuid>'; SET LOCAL app.store_ids = '{<uuid>,<uuid>}';
+-- Row Level Security — MỌI bảng dữ liệu tenant/cửa hàng
+--
+-- API đặt trước mỗi request (docs/07, docs/08):
+--   SET app.tenant_id = '<uuid khách thuê>';   -- bắt buộc
+--   SET app.store_ids = 'uuid1,uuid2';          -- các cửa hàng phiên được phép
+--                                               (chấp nhận cả dạng '{uuid,uuid}')
+-- Biến chưa đặt hoặc rỗng => NULL/'' => policy không khớp => 0 dòng (mặc định an toàn).
+--
+-- Phạm vi từng bảng:
+--   * tenant_id + store_id : tenant khớp VÀ store thuộc app.store_ids.
+--   * chỉ tenant_id        : tenant khớp (danh mục/cấu hình dùng chung mọi cửa hàng của tenant).
+--   * chỉ store_id         : store thuộc app.store_ids VÀ store thuộc tenant hiện tại
+--                            (tra bảng stores — bản thân stores đã có RLS cấp tenant).
+--   * không có cột phạm vi : bảng con, kế thừa qua khóa ngoại tới bảng cha (cùng điều kiện).
+--   * tenants              : id = tenant hiện tại.
+--   * store_id NULL        : (change_log, audit_log) sự kiện cấp tenant => mọi cửa hàng của
+--                            tenant đều thấy; dòng gắn cửa hàng cụ thể chỉ cửa hàng đó thấy.
+--   * payment_webhooks     : không có tenant_id — đọc theo intent qua order_code; ghi nguyên
+--                            văn không ràng tenant (lúc webhook đến chưa biết tenant — quyền
+--                            INSERT do GRANT kiểm soát). Chi tiết trong báo cáo T-015.
+--   * catalog.fact_labels  : danh mục tham chiếu TOÀN CỤC — cố ý không RLS.
+--   * Partition            : policy chỉ đặt trên bảng CHA; truy vấn qua cha được lọc theo
+--                            policy cha, truy vấn thẳng partition bị chặn ở tầng GRANT
+--                            (migration không GRANT trên partition).
+--
+-- Mọi bảng: ENABLE + FORCE ROW LEVEL SECURITY — FORCE nghĩa là kể cả chủ bảng cũng bị lọc;
+-- tác vụ vận hành (seed, migration, đối soát) phải dùng role superuser hoặc BYPASSRLS.
+-- Mỗi policy có cả USING (dòng cũ khi đọc/sửa/xóa) và WITH CHECK (dòng mới khi ghi) —
+-- không tồn tại đường ghi chéo tenant/cửa hàng.
 -- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION app.current_store_ok(s uuid) RETURNS boolean
+CREATE OR REPLACE FUNCTION app.current_tenant_id() RETURNS uuid
 LANGUAGE sql STABLE AS $$
-  SELECT s = ANY (string_to_array(current_setting('app.store_ids', true), ',')::uuid[])
+  SELECT NULLIF(current_setting('app.tenant_id', true), '')::uuid
 $$;
 
-ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
-CREATE POLICY orders_isolation ON orders
-  USING (tenant_id = current_setting('app.tenant_id', true)::uuid AND app.current_store_ok(store_id));
-ALTER TABLE order_lines ENABLE ROW LEVEL SECURITY;
-CREATE POLICY order_lines_isolation ON order_lines
-  USING (tenant_id = current_setting('app.tenant_id', true)::uuid AND app.current_store_ok(store_id));
-ALTER TABLE stock_balances ENABLE ROW LEVEL SECURITY;
-CREATE POLICY stock_isolation ON stock_balances
-  USING (tenant_id = current_setting('app.tenant_id', true)::uuid AND app.current_store_ok(store_id));
-ALTER TABLE stock_counts ENABLE ROW LEVEL SECURITY;
-CREATE POLICY stock_counts_isolation ON stock_counts
-  USING (tenant_id = current_setting('app.tenant_id', true)::uuid AND app.current_store_ok(store_id));
+CREATE OR REPLACE FUNCTION app.current_store_ok(s uuid) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+  SELECT s = ANY (
+    string_to_array(
+      regexp_replace(COALESCE(current_setting('app.store_ids', true), ''), '[{}"[[:space:]]]', '', 'g'),
+      ',')::uuid[]
+  )
+$$;
+
+-- Bảng chỉ có store_id: store phải nằm trong app.store_ids VÀ thuộc tenant hiện tại.
+CREATE OR REPLACE FUNCTION app.store_visible(s uuid) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+  SELECT app.current_store_ok(s)
+     AND EXISTS (SELECT 1 FROM app.stores st
+                 WHERE st.id = s AND st.tenant_id = app.current_tenant_id())
+$$;
+
+-- ===== Cấp tenant =====
+ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tenants FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenants_isolation ON tenants
+  USING (id = app.current_tenant_id())
+  WITH CHECK (id = app.current_tenant_id());
+
+ALTER TABLE stores ENABLE ROW LEVEL SECURITY;
+ALTER TABLE stores FORCE ROW LEVEL SECURITY;
+CREATE POLICY stores_isolation ON stores
+  USING (tenant_id = app.current_tenant_id())
+  WITH CHECK (tenant_id = app.current_tenant_id());
+
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE users FORCE ROW LEVEL SECURITY;
+CREATE POLICY users_isolation ON users
+  USING (tenant_id = app.current_tenant_id())
+  WITH CHECK (tenant_id = app.current_tenant_id());
+
 ALTER TABLE products ENABLE ROW LEVEL SECURITY;
+ALTER TABLE products FORCE ROW LEVEL SECURITY;
 CREATE POLICY products_isolation ON products
-  USING (tenant_id = current_setting('app.tenant_id', true)::uuid);
--- ... lặp lại cho payments, returns, shifts, stock_ledger, anomalies, audit_log, drafts, ai_* (bắt buộc, có test tự động)
+  USING (tenant_id = app.current_tenant_id())
+  WITH CHECK (tenant_id = app.current_tenant_id());
+
+ALTER TABLE barcodes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE barcodes FORCE ROW LEVEL SECURITY;
+CREATE POLICY barcodes_isolation ON barcodes
+  USING (tenant_id = app.current_tenant_id())
+  WITH CHECK (tenant_id = app.current_tenant_id());
+
+ALTER TABLE suppliers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE suppliers FORCE ROW LEVEL SECURITY;
+CREATE POLICY suppliers_isolation ON suppliers
+  USING (tenant_id = app.current_tenant_id())
+  WITH CHECK (tenant_id = app.current_tenant_id());
+
+-- ===== Cấp cửa hàng (tenant_id + store_id) =====
+ALTER TABLE devices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE devices FORCE ROW LEVEL SECURITY;
+CREATE POLICY devices_isolation ON devices
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE events_inbox ENABLE ROW LEVEL SECURITY;
+ALTER TABLE events_inbox FORCE ROW LEVEL SECURITY;
+CREATE POLICY events_inbox_isolation ON events_inbox
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE orders FORCE ROW LEVEL SECURITY;
+CREATE POLICY orders_isolation ON orders
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE order_lines ENABLE ROW LEVEL SECURITY;
+ALTER TABLE order_lines FORCE ROW LEVEL SECURITY;
+CREATE POLICY order_lines_isolation ON order_lines
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payments FORCE ROW LEVEL SECURITY;
+CREATE POLICY payments_isolation ON payments
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE returns ENABLE ROW LEVEL SECURITY;
+ALTER TABLE returns FORCE ROW LEVEL SECURITY;
+CREATE POLICY returns_isolation ON returns
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE shifts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE shifts FORCE ROW LEVEL SECURITY;
+CREATE POLICY shifts_isolation ON shifts
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE cash_movements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cash_movements FORCE ROW LEVEL SECURITY;
+CREATE POLICY cash_movements_isolation ON cash_movements
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE stock_ledger ENABLE ROW LEVEL SECURITY;
+ALTER TABLE stock_ledger FORCE ROW LEVEL SECURITY;
+CREATE POLICY stock_ledger_isolation ON stock_ledger
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE stock_balances ENABLE ROW LEVEL SECURITY;
+ALTER TABLE stock_balances FORCE ROW LEVEL SECURITY;
+CREATE POLICY stock_balances_isolation ON stock_balances
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE purchase_receipts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE purchase_receipts FORCE ROW LEVEL SECURITY;
+CREATE POLICY purchase_receipts_isolation ON purchase_receipts
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE stocktakes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE stocktakes FORCE ROW LEVEL SECURITY;
+CREATE POLICY stocktakes_isolation ON stocktakes
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE stock_counts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE stock_counts FORCE ROW LEVEL SECURITY;
+CREATE POLICY stock_counts_isolation ON stock_counts
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE payment_intents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payment_intents FORCE ROW LEVEL SECURITY;
+CREATE POLICY payment_intents_isolation ON payment_intents
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE invoices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE invoices FORCE ROW LEVEL SECURITY;
+CREATE POLICY invoices_isolation ON invoices
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE anomalies ENABLE ROW LEVEL SECURITY;
+ALTER TABLE anomalies FORCE ROW LEVEL SECURITY;
+CREATE POLICY anomalies_isolation ON anomalies
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE drafts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE drafts FORCE ROW LEVEL SECURITY;
+CREATE POLICY drafts_isolation ON drafts
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE ai_conversations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ai_conversations FORCE ROW LEVEL SECURITY;
+CREATE POLICY ai_conversations_isolation ON ai_conversations
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+ALTER TABLE ai_usage_monthly ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ai_usage_monthly FORCE ROW LEVEL SECURITY;
+CREATE POLICY ai_usage_monthly_isolation ON ai_usage_monthly
+  USING (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id))
+  WITH CHECK (tenant_id = app.current_tenant_id() AND app.current_store_ok(store_id));
+
+-- ===== tenant_id + store_id NULL được (sự kiện cấp tenant) =====
+ALTER TABLE change_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE change_log FORCE ROW LEVEL SECURITY;
+CREATE POLICY change_log_isolation ON change_log
+  USING (tenant_id = app.current_tenant_id()
+         AND (store_id IS NULL OR app.current_store_ok(store_id)))
+  WITH CHECK (tenant_id = app.current_tenant_id()
+              AND (store_id IS NULL OR app.current_store_ok(store_id)));
+
+ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE audit_log FORCE ROW LEVEL SECURITY;
+CREATE POLICY audit_log_isolation ON audit_log
+  USING (tenant_id = app.current_tenant_id()
+         AND (store_id IS NULL OR app.current_store_ok(store_id)))
+  WITH CHECK (tenant_id = app.current_tenant_id()
+              AND (store_id IS NULL OR app.current_store_ok(store_id)));
+
+-- ===== Chỉ có store_id (tenant suy ra qua bảng stores) =====
+ALTER TABLE device_pairing_codes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE device_pairing_codes FORCE ROW LEVEL SECURITY;
+CREATE POLICY device_pairing_codes_isolation ON device_pairing_codes
+  USING (app.store_visible(store_id))
+  WITH CHECK (app.store_visible(store_id));
+
+ALTER TABLE user_store_roles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE user_store_roles FORCE ROW LEVEL SECURITY;
+CREATE POLICY user_store_roles_isolation ON user_store_roles
+  USING (app.store_visible(store_id))
+  WITH CHECK (app.store_visible(store_id));
+
+ALTER TABLE store_product_prices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE store_product_prices FORCE ROW LEVEL SECURITY;
+CREATE POLICY store_product_prices_isolation ON store_product_prices
+  USING (app.store_visible(store_id))
+  WITH CHECK (app.store_visible(store_id));
+
+ALTER TABLE daily_product_sales ENABLE ROW LEVEL SECURITY;
+ALTER TABLE daily_product_sales FORCE ROW LEVEL SECURITY;
+CREATE POLICY daily_product_sales_isolation ON daily_product_sales
+  USING (app.store_visible(store_id))
+  WITH CHECK (app.store_visible(store_id));
+
+ALTER TABLE daily_store_summary ENABLE ROW LEVEL SECURITY;
+ALTER TABLE daily_store_summary FORCE ROW LEVEL SECURITY;
+CREATE POLICY daily_store_summary_isolation ON daily_store_summary
+  USING (app.store_visible(store_id))
+  WITH CHECK (app.store_visible(store_id));
+
+-- ===== Bảng con: phạm vi kế thừa qua khóa ngoại tới bảng cha =====
+ALTER TABLE return_lines ENABLE ROW LEVEL SECURITY;
+ALTER TABLE return_lines FORCE ROW LEVEL SECURITY;
+CREATE POLICY return_lines_isolation ON return_lines
+  USING (EXISTS (SELECT 1 FROM returns r
+                 WHERE r.id = return_lines.return_id
+                   AND r.tenant_id = app.current_tenant_id()
+                   AND app.current_store_ok(r.store_id)))
+  WITH CHECK (EXISTS (SELECT 1 FROM returns r
+                      WHERE r.id = return_lines.return_id
+                        AND r.tenant_id = app.current_tenant_id()
+                        AND app.current_store_ok(r.store_id)));
+
+ALTER TABLE purchase_receipt_lines ENABLE ROW LEVEL SECURITY;
+ALTER TABLE purchase_receipt_lines FORCE ROW LEVEL SECURITY;
+CREATE POLICY purchase_receipt_lines_isolation ON purchase_receipt_lines
+  USING (EXISTS (SELECT 1 FROM purchase_receipts pr
+                 WHERE pr.id = purchase_receipt_lines.receipt_id
+                   AND pr.tenant_id = app.current_tenant_id()
+                   AND app.current_store_ok(pr.store_id)))
+  WITH CHECK (EXISTS (SELECT 1 FROM purchase_receipts pr
+                      WHERE pr.id = purchase_receipt_lines.receipt_id
+                        AND pr.tenant_id = app.current_tenant_id()
+                        AND app.current_store_ok(pr.store_id)));
+
+ALTER TABLE stocktake_lines ENABLE ROW LEVEL SECURITY;
+ALTER TABLE stocktake_lines FORCE ROW LEVEL SECURITY;
+CREATE POLICY stocktake_lines_isolation ON stocktake_lines
+  USING (EXISTS (SELECT 1 FROM stocktakes st
+                 WHERE st.id = stocktake_lines.stocktake_id
+                   AND st.tenant_id = app.current_tenant_id()
+                   AND app.current_store_ok(st.store_id)))
+  WITH CHECK (EXISTS (SELECT 1 FROM stocktakes st
+                      WHERE st.id = stocktake_lines.stocktake_id
+                        AND st.tenant_id = app.current_tenant_id()
+                        AND app.current_store_ok(st.store_id)));
+
+ALTER TABLE ai_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ai_messages FORCE ROW LEVEL SECURITY;
+CREATE POLICY ai_messages_isolation ON ai_messages
+  USING (EXISTS (SELECT 1 FROM ai_conversations c
+                 WHERE c.id = ai_messages.conversation_id
+                   AND c.tenant_id = app.current_tenant_id()
+                   AND app.current_store_ok(c.store_id)))
+  WITH CHECK (EXISTS (SELECT 1 FROM ai_conversations c
+                      WHERE c.id = ai_messages.conversation_id
+                        AND c.tenant_id = app.current_tenant_id()
+                        AND app.current_store_ok(c.store_id)));
+
+ALTER TABLE ai_tool_calls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ai_tool_calls FORCE ROW LEVEL SECURITY;
+CREATE POLICY ai_tool_calls_isolation ON ai_tool_calls
+  USING (EXISTS (SELECT 1 FROM ai_conversations c
+                 WHERE c.id = ai_tool_calls.conversation_id
+                   AND c.tenant_id = app.current_tenant_id()
+                   AND app.current_store_ok(c.store_id)))
+  WITH CHECK (EXISTS (SELECT 1 FROM ai_conversations c
+                      WHERE c.id = ai_tool_calls.conversation_id
+                        AND c.tenant_id = app.current_tenant_id()
+                        AND app.current_store_ok(c.store_id)));
+
+-- ===== payment_webhooks: không có tenant_id/store_id =====
+-- Đọc: chỉ thấy webhook khớp một payment_intent của tenant/cửa hàng hiện tại
+-- (webhook không khớp intent — UNMATCHED, chữ ký sai — chỉ role vận hành/BYPASSRLS thấy).
+-- Ghi: CHECK (true) — lúc webhook đến chưa resolve được tenant; endpoint webhook dùng
+-- role riêng có quyền INSERT, RLS không chặn lưu nguyên văn để đối soát/kiểm toán.
+-- UPDATE/DELETE không có policy => mặc định từ chối: bảng nhật ký chỉ-thêm.
+ALTER TABLE payment_webhooks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payment_webhooks FORCE ROW LEVEL SECURITY;
+CREATE POLICY payment_webhooks_read ON payment_webhooks FOR SELECT
+  USING (EXISTS (SELECT 1 FROM payment_intents i
+                 WHERE i.order_code = payment_webhooks.order_code
+                   AND i.tenant_id = app.current_tenant_id()
+                   AND app.current_store_ok(i.store_id)));
+CREATE POLICY payment_webhooks_insert ON payment_webhooks FOR INSERT
+  WITH CHECK (true);
 
 -- ---------------------------------------------------------------------
 -- Phân quyền CSDL
