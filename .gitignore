@@ -3,3 +3,12 @@ agent_logs/
 _sandbox/
 *.log
 .orchestrator/RUNS.jsonl
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
