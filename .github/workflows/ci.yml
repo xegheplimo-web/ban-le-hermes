@@ -1,0 +1,65 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    name: gates (${{ matrix.os }})
+    strategy:
+      # Giữ cả hai kết quả OS kể cả khi một bên đỏ — ma trận tồn tại để bắt
+      # lỗi riêng Windows, không được để fail-fast che mất phía còn lại.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve Node.js version from package.json engines
+        id: node
+        shell: bash
+        run: |
+          VER=$(node -p "const e=require(process.cwd()+'/package.json').engines.node; const m=String(e).match(/\d+\.\d+(\.\d+)?/); if(!m) throw new Error('engines.node chua co semver: '+e); m[0]")
+          echo "package.json engines.node -> $VER"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download Electron binary (idempotent)
+        run: npm run setup:electron
+
+      - name: Gates (typecheck, spec, docs, secrets, tests)
+        run: npm run gates
+
+      - name: Shell server tests
+        run: npm run test:shell
+
+      - name: Electron app verify (Windows only)
+        # Electron can cua so desktop — tren ubuntu can xvfb; san pham nham
+        # Windows POS nen chi verify tren windows-latest.
+        # app:verify luon exit 0 sau VERIFY_RESULT nen phai parse JSON kiem that:
+        # ids=1, bridge=pong, khong renderProcessGone/didFailLoad.
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          npm run app:verify | tee app-verify.log
+          node -e 'const fs=require("fs");const line=fs.readFileSync("app-verify.log","utf8").split("\n").find(l=>l.startsWith("VERIFY_RESULT="));if(!line){console.error("VERIFY_RESULT missing");process.exit(1)}const r=JSON.parse(line.slice(line.indexOf("=")+1));const ids=(r.page&&r.page.ids)||{};const need=["scan","cartBody","subtotal","due","cashOk","slip"];const bad=need.filter(k=>ids[k]!==1);const probs=[];if(r.error)probs.push("error");if(bad.length)probs.push("ids:"+bad.join(","));if(!r.page||r.page.bridge!=="pong")probs.push("bridge:"+(r.page&&r.page.bridge));if((r.renderProcessGone||[]).length)probs.push("renderProcessGone");if((r.didFailLoad||[]).length)probs.push("didFailLoad");if(probs.length){console.error("app:verify FAIL "+probs.join(" | "));process.exit(1)}console.log("app:verify PASS")'

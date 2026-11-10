@@ -1,0 +1,21 @@
+# CODEOWNERS — ban-le-hermes
+#
+# Cac be mat domain-critical bat buoc co nguoi doc (review) truoc khi merge.
+# Owner mac dinh: @xegheplimo-web — xac nhan lai neu repo thuoc owner khac.
+# Luu y: can bat "Require review from Code Owners" trong branch protection
+# thi rule nay moi co hieu luc chan merge.
+
+# Tien & tien ich loi (reference-impl)
+/reference-impl/src/money.ts                @xegheplimo-web
+/reference-impl/src/util.ts                 @xegheplimo-web
+/reference-impl/src/pos.ts                  @xegheplimo-web
+/reference-impl/src/payos.ts                @xegheplimo-web
+/reference-impl/src/cloud.ts                @xegheplimo-web
+
+# Dac ta normative: schema DB + toan bo test loi
+/specs/db/                                  @xegheplimo-web
+/reference-impl/test/                       @xegheplimo-web
+
+# Phan quyen & cong cu Hermes MCP
+/specs/permissions/permissions.csv          @xegheplimo-web
+/specs/mcp/                                 @xegheplimo-web

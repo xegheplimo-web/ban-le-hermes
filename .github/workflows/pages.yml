@@ -1,0 +1,159 @@
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'prototype/**'
+      - 'docs/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Khong huy deploy dang chay (theo starter workflow chinh thuc cua GitHub).
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and deploy Pages site
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install Markdown renderer
+        run: python -m pip install --quiet 'markdown==3.11.3'
+
+      - name: Build static site into _site/
+        run: |
+          python - <<'PY'
+          import html
+          import re
+          import shutil
+          from pathlib import Path
+
+          import markdown
+
+          ROOT = Path.cwd()
+          SITE = ROOT / "_site"
+
+          CSS = """
+          :root{color-scheme:light dark}
+          *{box-sizing:border-box}
+          body{margin:0;font-family:"Be Vietnam Pro",system-ui,"Segoe UI",sans-serif;line-height:1.6;color:#1E2B2F;background:#EDF1EF}
+          header{background:#1E2B2F;color:#fff;padding:.6rem 1rem;display:flex;gap:.4rem 1.2rem;align-items:baseline;flex-wrap:wrap}
+          header a{color:#fff;text-decoration:none}
+          header nav a{color:#D3DCD8;font-size:.9rem}
+          main{max-width:56rem;margin:1.5rem auto 3rem;padding:0 1rem}
+          main h1{border-bottom:2px solid #D3DCD8;padding-bottom:.3rem}
+          main table{border-collapse:collapse;width:100%;background:#fff}
+          main th,main td{border:1px solid #D3DCD8;padding:.35rem .6rem;text-align:left;vertical-align:top}
+          main th{background:#F7D23E}
+          main code{background:#fff;padding:.1rem .3rem;border-radius:4px}
+          main pre{background:#fff;padding:.8rem;border-radius:8px;overflow-x:auto}
+          main pre code{background:none;padding:0}
+          footer{color:#5B6B70;font-size:.85rem;text-align:center;padding:1rem}
+          """
+
+
+          def page(title, prefix, body, source=""):
+              src = "<code>docs/" + html.escape(source) + "</code>" if source else "repo"
+              return f"""<!doctype html>
+          <html lang="vi">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>{html.escape(title)} — ban-le-hermes</title>
+          <style>{CSS}</style>
+          </head>
+          <body>
+          <header><a href="{prefix}">ban-le-hermes</a><nav><a href="{prefix}prototype/thu-ngan.html">Màn hình thu ngân</a><a href="{prefix}docs/index.html">Tài liệu</a></nav></header>
+          <main>
+          {body}
+          </main>
+          <footer>Nguồn: {src} · render tự động bằng GitHub Pages</footer>
+          </body>
+          </html>
+          """
+
+
+          # 1) Prototype: copy nguyen (thu-ngan.html self-contained).
+          shutil.copytree(ROOT / "prototype", SITE / "prototype")
+
+          # 2) Docs: Markdown -> HTML, boc template toi gian.
+          md = markdown.Markdown(extensions=["tables", "fenced_code", "sane_lists"])
+          entries = []
+          for src in sorted((ROOT / "docs").rglob("*.md")):
+              rel = src.relative_to(ROOT / "docs")
+              text = src.read_text(encoding="utf-8-sig")
+              body = md.convert(text)
+              md.reset()
+              # Link "x.md" / "x.md#neo" -> "x.html" / "x.html#neo".
+              body = re.sub(r"\(([^)\s]+?)\.md((?:#[^)\s]*)?)\)", r"(\1.html\2)", body)
+              out_rel = rel.with_suffix(".html")
+              out = SITE / "docs" / out_rel
+              out.parent.mkdir(parents=True, exist_ok=True)
+              h1 = re.search(r"^#\s+(.+?)\s*$", text, re.M)
+              title = re.sub(r"[#*`]", "", h1.group(1)).strip() if h1 else src.stem
+              depth = "../" * len(out_rel.parts)
+              out.write_text(page(title, depth, body, rel.as_posix()), encoding="utf-8")
+              entries.append((out_rel.as_posix(), title, rel.as_posix()))
+
+          # 3) docs/index.html — muc luc toan bo tai lieu.
+          lis = "\n".join(
+              f'<li><a href="{html.escape(href)}">{html.escape(t)}</a> <small><code>{html.escape(s)}</code></small></li>'
+              for href, t, s in entries
+          )
+          docs_index = (
+              "<h1>Tài liệu thiết kế</h1>\n"
+              f"<p>{len(entries)} tài liệu — render tự động từ <code>docs/</code>.</p>\n"
+              "<ul>\n" + lis + "\n</ul>\n"
+          )
+          (SITE / "docs").mkdir(parents=True, exist_ok=True)
+          (SITE / "docs" / "index.html").write_text(
+              page("Tài liệu thiết kế", "../", docs_index), encoding="utf-8"
+          )
+
+          # 4) Trang chu site.
+          home = (
+              "<h1>ban-le-hermes</h1>\n"
+              "<p>Phần mềm bán lẻ offline-first cho minimart Việt Nam + Hermes AI.</p>\n"
+              "<ul>\n"
+              '<li><a href="prototype/thu-ngan.html"><strong>Màn hình thu ngân</strong></a> — prototype bấm được</li>\n'
+              '<li><a href="docs/index.html"><strong>Tài liệu thiết kế</strong></a> — đặc tả &amp; kiến trúc</li>\n'
+              "</ul>\n"
+          )
+          (SITE / "index.html").write_text(page("ban-le-hermes", "", home), encoding="utf-8")
+
+          n = len(list(SITE.rglob("*.html")))
+          print(f"pages: built {n} html files under _site/")
+          PY
+
+      - name: List built site
+        run: find _site -type f | sort
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
