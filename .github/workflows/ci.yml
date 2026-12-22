@@ -33,7 +33,7 @@ jobs:
       CRASH_ROUNDS: ${{ github.event_name == 'schedule' && 30 || 8 }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Resolve Node.js version from package.json engines
         id: node
@@ -100,7 +100,7 @@ jobs:
       RLS_PSQL: psql
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Resolve Node.js version from package.json engines
         id: node
